@@ -34,9 +34,12 @@ import {
 const CSVS_DIR = path.resolve(__dirname, './csvs');
 const WORKFLOWS_DIR = path.resolve(__dirname, './workflows');
 const MASTER_SOURCE = path.join(CSVS_DIR, 'reforms_master.csv');
-const FILES_DIR = '/Users/ali/Desktop/Master Thesis/files';
-const PROCESSED_DIR = path.join(FILES_DIR, 'processed files');
+const DOCUMENTS_DIR = path.resolve(__dirname, './documents');
+const FILES_DIR = DOCUMENTS_DIR;
+const PROCESSED_DIR = path.join(FILES_DIR, 'processed documents');
 const MASTER_EXPORT_FILE = path.join(FILES_DIR, 'extracted_reforms_database.csv');
+const TAXONOMY_FILE = path.resolve(__dirname, './taxonomy_clusters.json');
+const SHARED_FILES_TAXONOMY = '/Users/ali/Desktop/Master Thesis/files/taxonomy_clusters.json';
 
 export default defineConfig({
   plugins: [
@@ -45,6 +48,85 @@ export default defineConfig({
     {
       name: 'save-csv-middleware',
       configureServer(server) {
+        // Helper functions for taxonomy management
+        const loadTaxonomy = (): Record<string, string[]> => {
+          if (fs.existsSync(TAXONOMY_FILE)) {
+            try {
+              return JSON.parse(fs.readFileSync(TAXONOMY_FILE, 'utf8'));
+            } catch (e) {
+              console.error('Error parsing taxonomy file:', e);
+            }
+          }
+          return {
+            "IT-Infrastruktur": [],
+            "Governance": [],
+            "Strategie": [],
+            "Föderalismus": [],
+            "Gesetzgebung": [],
+            "Leistungen & Prozesse": [],
+            "Organisation": [],
+            "Personal": [],
+            "Sonstiges": []
+          };
+        };
+
+        const saveTaxonomy = (taxonomy: Record<string, string[]>) => {
+          const content = JSON.stringify(taxonomy, null, 2);
+          fs.writeFileSync(TAXONOMY_FILE, content, 'utf8');
+          if (fs.existsSync(path.dirname(SHARED_FILES_TAXONOMY))) {
+            try {
+              fs.writeFileSync(SHARED_FILES_TAXONOMY, content, 'utf8');
+            } catch (e) {
+              console.error('Error writing to shared files taxonomy:', e);
+            }
+          }
+        };
+
+        const updateProposalsTaxonomy = (
+          transformCategory: (cats: string[]) => string[],
+          transformCluster: (clusters: string[]) => string[]
+        ): number => {
+          if (!fs.existsSync(MASTER_SOURCE)) return 0;
+          const rows = parseCsvRows(fs.readFileSync(MASTER_SOURCE, 'utf8'));
+          if (rows.length === 0) return 0;
+          const header = rows[0].map(escapeCsvField).join(',');
+          const newLines = [header];
+          let affected = 0;
+
+          for (let idx = 1; idx < rows.length; idx++) {
+            const row = rows[idx];
+            if (!row || row.length === 0 || (row.length === 1 && !row[0].trim())) continue;
+            const origCats = (row[4] || 'Sonstiges').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+            const origClusters = (row.length >= 7 ? (row[5] || 'Allgemein') : 'Allgemein').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+            
+            const newCats = transformCategory(origCats);
+            const newClusters = transformCluster(origClusters);
+
+            const catsChanged = origCats.join(', ') !== newCats.join(', ');
+            const clustersChanged = origClusters.join(', ') !== newClusters.join(', ');
+            if (catsChanged || clustersChanged) {
+              affected++;
+            }
+
+            const newRow = [
+              row[0] || '',
+              row[1] || '',
+              row[2] || '',
+              row[3] || '',
+              newCats.length > 0 ? newCats.join(', ') : 'Sonstiges',
+              newClusters.length > 0 ? newClusters.join(', ') : 'Allgemein',
+              row.length >= 7 ? (row[6] || '') : (row[5] || '')
+            ];
+            newLines.push(newRow.map(escapeCsvField).join(','));
+          }
+
+          if (affected > 0) {
+            fs.writeFileSync(MASTER_SOURCE, newLines.join('\n') + '\n', 'utf8');
+            rebuildMasterCsv();
+          }
+          return affected;
+        };
+
         // Helper function to rebuild master CSV
         const rebuildMasterCsv = () => {
           const header = 'Vorschlag,Exaktes Verbatim,Quelldokument,Seitennummer,Kategorie,Cluster,Verarbeitungsdatum\n';
@@ -213,6 +295,8 @@ export default defineConfig({
                           verbatim: incoming.verbatim,
                           quelldokument: incoming.quelldokument,
                           seitennummer: incoming.seitennummer,
+                          kategorie: incoming.kategorie,
+                          cluster: incoming.cluster,
                           verarbeitungsdatum: incoming.verarbeitungsdatum
                         });
                         updatedLines.push(updatedRow.map(escapeCsvField).join(','));
@@ -250,8 +334,8 @@ export default defineConfig({
                   // 3. Move processed document and record SHA-256 hash upon confirmed save
                   if (payload.documentFileName) {
                     const docName = String(payload.documentFileName).trim();
-                    const filesDir = '/Users/ali/Desktop/Master Thesis/files';
-                    const processedDir = path.join(filesDir, 'processed files');
+                    const filesDir = FILES_DIR;
+                    const processedDir = path.join(filesDir, 'processed documents');
                     if (!fs.existsSync(processedDir)) {
                       fs.mkdirSync(processedDir, { recursive: true });
                     }
@@ -260,7 +344,7 @@ export default defineConfig({
                     if (fs.existsSync(origPath) && origPath !== destPath) {
                       try {
                         fs.renameSync(origPath, destPath);
-                        console.log(`[save-csv] Moved "${docName}" to processed files folder.`);
+                        console.log(`[save-csv] Moved "${docName}" to processed documents folder.`);
                       } catch {
                         try {
                           fs.copyFileSync(origPath, destPath);
@@ -298,7 +382,7 @@ export default defineConfig({
             }
           } else if (req.url === '/api/list-pdfs' && req.method === 'GET') {
             try {
-              const filesDir = '/Users/ali/Desktop/Master Thesis/files';
+              const filesDir = FILES_DIR;
               if (!fs.existsSync(filesDir)) {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify([]));
@@ -307,7 +391,7 @@ export default defineConfig({
               const csvsDir = path.resolve(__dirname, './csvs');
               const processedHashes = syncProcessedHashesWithDisk(csvsDir, filesDir);
               const processedFileNames = new Set(Object.values(processedHashes).map(p => p.fileName));
-              const processedDir = path.join(filesDir, 'processed files');
+              const processedDir = path.join(filesDir, 'processed documents');
               if (fs.existsSync(processedDir)) {
                 try {
                   const pFiles = fs.readdirSync(processedDir);
@@ -382,7 +466,7 @@ export default defineConfig({
           } else if (req.url === '/api/list-processed-documents' && req.method === 'GET') {
             try {
               const csvsDir = path.resolve(__dirname, './csvs');
-              const filesDir = '/Users/ali/Desktop/Master Thesis/files';
+              const filesDir = FILES_DIR;
               const processedHashes = syncProcessedHashesWithDisk(csvsDir, filesDir);
 
               const docs = Object.values(processedHashes).map(info => ({
@@ -407,8 +491,8 @@ export default defineConfig({
                 res.end(JSON.stringify({ error: 'fileName is required' }));
                 return;
               }
-              const filesDir = '/Users/ali/Desktop/Master Thesis/files';
-              const processedDir = path.join(filesDir, 'processed files');
+              const filesDir = FILES_DIR;
+              const processedDir = path.join(filesDir, 'processed documents');
               let targetPath = path.join(processedDir, fileName);
               if (!fs.existsSync(targetPath)) {
                 targetPath = path.join(filesDir, fileName);
@@ -441,8 +525,8 @@ export default defineConfig({
                   if (!fileName) {
                     throw new Error('fileName is required.');
                   }
-                  const filesDir = '/Users/ali/Desktop/Master Thesis/files';
-                  const processedDir = path.join(filesDir, 'processed files');
+                  const filesDir = FILES_DIR;
+                  const processedDir = path.join(filesDir, 'processed documents');
                   if (!fs.existsSync(processedDir)) {
                     fs.mkdirSync(processedDir, { recursive: true });
                   }
@@ -494,8 +578,8 @@ export default defineConfig({
                   }
                   const csvsDir = path.resolve(__dirname, './csvs');
                   const processedHashes = loadProcessedHashes(csvsDir);
-                  const filesDir = '/Users/ali/Desktop/Master Thesis/files';
-                  const processedDir = path.join(filesDir, 'processed files');
+                  const filesDir = FILES_DIR;
+                  const processedDir = path.join(filesDir, 'processed documents');
                   let deletedCount = 0;
                   for (const target of targets) {
                     const entryKey = processedHashes[target]
@@ -535,7 +619,7 @@ export default defineConfig({
             }
           } else if (req.url === '/api/download-master-csv' && req.method === 'GET') {
             try {
-              const filePath = '/Users/ali/Desktop/Master Thesis/files/extracted_reforms_database.csv';
+              const filePath = MASTER_EXPORT_FILE;
               if (!fs.existsSync(filePath)) {
                 res.writeHead(200, { 'Content-Type': 'text/csv' });
                 res.end('Vorschlag,Exaktes Verbatim,Quelldokument,Seitennummer,Kategorie,Cluster,Verarbeitungsdatum\n');
@@ -718,8 +802,8 @@ export default defineConfig({
                   if (!fileName) {
                     throw new Error('fileName is required.');
                   }
-                  const filesDir = '/Users/ali/Desktop/Master Thesis/files';
-                  const processedDir = path.join(filesDir, 'processed files');
+                  const filesDir = FILES_DIR;
+                  const processedDir = path.join(filesDir, 'processed documents');
                   if (!fs.existsSync(processedDir)) {
                     fs.mkdirSync(processedDir, { recursive: true });
                   }
@@ -946,8 +1030,8 @@ export default defineConfig({
                   let skippedDuplicatesCount = 0;
                   const skippedDetails: Array<{ title: string; duplicateOf: string }> = [];
 
-                  const filesDir = '/Users/ali/Desktop/Master Thesis/files';
-                  const processedDir = path.join(filesDir, 'processed files');
+                  const filesDir = FILES_DIR;
+                  const processedDir = path.join(filesDir, 'processed documents');
                   if (!fs.existsSync(filesDir)) {
                     fs.mkdirSync(filesDir, { recursive: true });
                   }
@@ -955,7 +1039,7 @@ export default defineConfig({
                     fs.mkdirSync(processedDir, { recursive: true });
                   }
 
-                  // 1. Build an in-memory index of all existing PDF SHA-256 hashes across files/ and processed files/
+                  // 1. Build an in-memory index of all existing PDF SHA-256 hashes across documents/ and processed documents/
                   const existingHashes = new Map<string, string>(); // hash -> fileName
 
                   // From .processed_hashes.json
@@ -1094,6 +1178,249 @@ export default defineConfig({
               res.writeHead(500, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ error: err.message }));
             }
+          } else if (req.url === '/api/taxonomy' && req.method === 'GET') {
+            try {
+              const taxonomy = loadTaxonomy();
+              const categoryCounts: Record<string, number> = {};
+              const clusterCounts: Record<string, number> = {};
+              let totalProposals = 0;
+
+              if (fs.existsSync(MASTER_SOURCE)) {
+                const rows = parseCsvRows(fs.readFileSync(MASTER_SOURCE, 'utf8'));
+                for (let idx = 1; idx < rows.length; idx++) {
+                  const row = rows[idx];
+                  if (!row || row.length === 0 || (row.length === 1 && !row[0].trim())) continue;
+                  totalProposals++;
+                  const cats = (row[4] || 'Sonstiges').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+                  const clus = (row.length >= 7 ? (row[5] || 'Allgemein') : 'Allgemein').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+                  for (const c of cats) {
+                    categoryCounts[c] = (categoryCounts[c] || 0) + 1;
+                  }
+                  for (const cl of clus) {
+                    clusterCounts[cl] = (clusterCounts[cl] || 0) + 1;
+                  }
+                }
+              }
+
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ 
+                success: true, 
+                taxonomy, 
+                categoryCounts, 
+                clusterCounts, 
+                totalProposals 
+              }));
+            } catch (err: any) {
+              res.writeHead(500, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          } else if (req.url === '/api/taxonomy/add-category' && req.method === 'POST') {
+            try {
+              let body = '';
+              req.on('data', chunk => { body += chunk.toString(); });
+              req.on('end', () => {
+                try {
+                  const { category } = JSON.parse(body);
+                  const cleanCat = String(category || '').trim();
+                  if (!cleanCat) throw new Error('Category name cannot be empty.');
+                  const taxonomy = loadTaxonomy();
+                  if (!taxonomy[cleanCat]) {
+                    taxonomy[cleanCat] = [];
+                    saveTaxonomy(taxonomy);
+                  }
+                  res.writeHead(200, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ success: true, taxonomy }));
+                } catch (err: any) {
+                  res.writeHead(400, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: err.message }));
+                }
+              });
+            } catch (err: any) {
+              res.writeHead(500, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          } else if (req.url === '/api/taxonomy/rename-category' && req.method === 'POST') {
+            try {
+              let body = '';
+              req.on('data', chunk => { body += chunk.toString(); });
+              req.on('end', () => {
+                try {
+                  const { oldCategory, newCategory } = JSON.parse(body);
+                  const oldCat = String(oldCategory || '').trim();
+                  const newCat = String(newCategory || '').trim();
+                  if (!oldCat || !newCat) throw new Error('Both oldCategory and newCategory are required.');
+                  const taxonomy = loadTaxonomy();
+                  if (taxonomy[oldCat]) {
+                    const clusters = taxonomy[oldCat];
+                    delete taxonomy[oldCat];
+                    taxonomy[newCat] = clusters;
+                    saveTaxonomy(taxonomy);
+                  }
+                  const affected = updateProposalsTaxonomy(
+                    (cats) => {
+                      const updated = cats.map(c => c.toLowerCase() === oldCat.toLowerCase() ? newCat : c);
+                      return Array.from(new Set(updated));
+                    },
+                    (clusters) => clusters
+                  );
+                  res.writeHead(200, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ success: true, taxonomy, affectedProposals: affected }));
+                } catch (err: any) {
+                  res.writeHead(400, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: err.message }));
+                }
+              });
+            } catch (err: any) {
+              res.writeHead(500, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          } else if (req.url === '/api/taxonomy/delete-category' && req.method === 'POST') {
+            try {
+              let body = '';
+              req.on('data', chunk => { body += chunk.toString(); });
+              req.on('end', () => {
+                try {
+                  const { category, reassignTo } = JSON.parse(body);
+                  const catToDelete = String(category || '').trim();
+                  if (!catToDelete) throw new Error('category is required.');
+                  const taxonomy = loadTaxonomy();
+                  delete taxonomy[catToDelete];
+                  saveTaxonomy(taxonomy);
+
+                  const targetReassign = reassignTo && String(reassignTo).trim() ? String(reassignTo).trim() : null;
+                  const affected = updateProposalsTaxonomy(
+                    (cats) => {
+                      let filtered = cats.filter(c => c.toLowerCase() !== catToDelete.toLowerCase());
+                      if (targetReassign && !filtered.some(c => c.toLowerCase() === targetReassign.toLowerCase())) {
+                        filtered.push(targetReassign);
+                      }
+                      if (filtered.length === 0) filtered = ['Sonstiges'];
+                      return Array.from(new Set(filtered));
+                    },
+                    (clusters) => clusters
+                  );
+                  res.writeHead(200, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ success: true, taxonomy, affectedProposals: affected }));
+                } catch (err: any) {
+                  res.writeHead(400, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: err.message }));
+                }
+              });
+            } catch (err: any) {
+              res.writeHead(500, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          } else if (req.url === '/api/taxonomy/add-cluster' && req.method === 'POST') {
+            try {
+              let body = '';
+              req.on('data', chunk => { body += chunk.toString(); });
+              req.on('end', () => {
+                try {
+                  const { category, cluster } = JSON.parse(body);
+                  const cleanCat = String(category || '').trim();
+                  const cleanCluster = String(cluster || '').trim();
+                  if (!cleanCat || !cleanCluster) throw new Error('Both category and cluster are required.');
+                  const taxonomy = loadTaxonomy();
+                  if (!taxonomy[cleanCat]) {
+                    taxonomy[cleanCat] = [];
+                  }
+                  if (!taxonomy[cleanCat].some(c => c.toLowerCase() === cleanCluster.toLowerCase())) {
+                    taxonomy[cleanCat].push(cleanCluster);
+                    saveTaxonomy(taxonomy);
+                  }
+                  res.writeHead(200, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ success: true, taxonomy }));
+                } catch (err: any) {
+                  res.writeHead(400, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: err.message }));
+                }
+              });
+            } catch (err: any) {
+              res.writeHead(500, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          } else if (req.url === '/api/taxonomy/rename-cluster' && req.method === 'POST') {
+            try {
+              let body = '';
+              req.on('data', chunk => { body += chunk.toString(); });
+              req.on('end', () => {
+                try {
+                  const { category, oldCluster, newCluster } = JSON.parse(body);
+                  const cleanCat = String(category || '').trim();
+                  const oldClu = String(oldCluster || '').trim();
+                  const newClu = String(newCluster || '').trim();
+                  if (!oldClu || !newClu) throw new Error('Both oldCluster and newCluster are required.');
+                  const taxonomy = loadTaxonomy();
+                  if (cleanCat && taxonomy[cleanCat]) {
+                    taxonomy[cleanCat] = taxonomy[cleanCat].map(c => c.toLowerCase() === oldClu.toLowerCase() ? newClu : c);
+                  } else {
+                    for (const cat of Object.keys(taxonomy)) {
+                      taxonomy[cat] = taxonomy[cat].map(c => c.toLowerCase() === oldClu.toLowerCase() ? newClu : c);
+                    }
+                  }
+                  saveTaxonomy(taxonomy);
+
+                  const affected = updateProposalsTaxonomy(
+                    (cats) => cats,
+                    (clusters) => {
+                      const updated = clusters.map(c => c.toLowerCase() === oldClu.toLowerCase() ? newClu : c);
+                      return Array.from(new Set(updated));
+                    }
+                  );
+                  res.writeHead(200, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ success: true, taxonomy, affectedProposals: affected }));
+                } catch (err: any) {
+                  res.writeHead(400, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: err.message }));
+                }
+              });
+            } catch (err: any) {
+              res.writeHead(500, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: err.message }));
+            }
+          } else if (req.url === '/api/taxonomy/delete-cluster' && req.method === 'POST') {
+            try {
+              let body = '';
+              req.on('data', chunk => { body += chunk.toString(); });
+              req.on('end', () => {
+                try {
+                  const { category, cluster, reassignTo } = JSON.parse(body);
+                  const cleanCat = String(category || '').trim();
+                  const cluToDelete = String(cluster || '').trim();
+                  if (!cluToDelete) throw new Error('cluster is required.');
+                  const taxonomy = loadTaxonomy();
+                  if (cleanCat && taxonomy[cleanCat]) {
+                    taxonomy[cleanCat] = taxonomy[cleanCat].filter(c => c.toLowerCase() !== cluToDelete.toLowerCase());
+                  } else {
+                    for (const cat of Object.keys(taxonomy)) {
+                      taxonomy[cat] = taxonomy[cat].filter(c => c.toLowerCase() !== cluToDelete.toLowerCase());
+                    }
+                  }
+                  saveTaxonomy(taxonomy);
+
+                  const targetReassign = reassignTo && String(reassignTo).trim() ? String(reassignTo).trim() : null;
+                  const affected = updateProposalsTaxonomy(
+                    (cats) => cats,
+                    (clusters) => {
+                      let filtered = clusters.filter(c => c.toLowerCase() !== cluToDelete.toLowerCase());
+                      if (targetReassign && !filtered.some(c => c.toLowerCase() === targetReassign.toLowerCase())) {
+                        filtered.push(targetReassign);
+                      }
+                      if (filtered.length === 0) filtered = ['Allgemein'];
+                      return Array.from(new Set(filtered));
+                    }
+                  );
+                  res.writeHead(200, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ success: true, taxonomy, affectedProposals: affected }));
+                } catch (err: any) {
+                  res.writeHead(400, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ error: err.message }));
+                }
+              });
+            } catch (err: any) {
+              res.writeHead(500, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: err.message }));
+            }
           } else {
             next();
           }
@@ -1118,6 +1445,7 @@ export default defineConfig({
         '**/.processed_hashes.json',
         '**/.known_documents.json',
         '**/execution_history.json',
+        '**/taxonomy_clusters.json',
         '**/*.csv',
         /(csvs|workflows|scratch)/
       ]

@@ -139,10 +139,10 @@ export function saveProcessedHashes(
 
 export function syncProcessedHashesWithDisk(
   csvsDir: string,
-  filesDir: string = '/Users/ali/Desktop/Master Thesis/files'
+  filesDir: string = path.resolve(process.cwd(), './documents')
 ): Record<string, { hash: string; fileName: string; processedAt: string }> {
   const processedHashes = loadProcessedHashes(csvsDir);
-  const processedDir = path.join(filesDir, 'processed files');
+  const processedDir = path.join(filesDir, 'processed documents');
 
   if (!fs.existsSync(processedDir)) {
     try {
@@ -153,7 +153,7 @@ export function syncProcessedHashesWithDisk(
 
   let modified = false;
 
-  // 1. Get all PDF files actually currently present in "processed files" on disk
+  // 1. Get all PDF files actually currently present in "processed documents" on disk
   const diskFiles: string[] = [];
   try {
     const rawFiles = fs.readdirSync(processedDir);
@@ -172,7 +172,7 @@ export function syncProcessedHashesWithDisk(
 
   const diskFileSet = new Set(diskFiles);
 
-  // 2. Remove entries for files that no longer exist in "processed files" on disk
+  // 2. Remove entries for files that no longer exist in "processed documents" on disk
   for (const [key, entry] of Object.entries(processedHashes)) {
     const fileName = entry.fileName || key;
     if (!diskFileSet.has(fileName)) {
@@ -211,6 +211,21 @@ export function syncProcessedHashesWithDisk(
   return processedHashes;
 }
 
+export function aggregateTags(existingTagStr?: string, incomingTagStr?: string, defaultTag: string = 'Sonstiges'): string {
+  const parseTags = (str?: string) => 
+    (str || '')
+      .split(/[,;/]+/)
+      .map(t => t.trim())
+      .filter(t => Boolean(t) && t.toLowerCase() !== defaultTag.toLowerCase());
+
+  const existingTags = parseTags(existingTagStr);
+  const incomingTags = parseTags(incomingTagStr);
+  
+  const combined = Array.from(new Set([...existingTags, ...incomingTags]));
+  if (combined.length === 0) return defaultTag;
+  return combined.join(', ');
+}
+
 export function loadExistingProposals(csvsDir: string): ExistingProposal[] {
   const proposals: ExistingProposal[] = [];
   if (!fs.existsSync(csvsDir)) return proposals;
@@ -226,13 +241,15 @@ export function loadExistingProposals(csvsDir: string): ExistingProposal[] {
       const row = rows[idx];
       currentDataRow++;
       if (row.length >= 4) {
+        const hasCluster = row.length >= 7;
         proposals.push({
           vorschlag: (row[0] || '').trim(),
           verbatim: (row[1] || '').trim(),
           quelldokument: (row[2] || '').trim(),
           seitennummer: (row[3] || '').trim(),
           kategorie: (row[4] || 'Sonstiges').trim(),
-          verarbeitungsdatum: (row[5] || '').trim(),
+          cluster: hasCluster ? (row[5] || 'Allgemein').trim() : 'Allgemein',
+          verarbeitungsdatum: hasCluster ? (row[6] || '').trim() : (row[5] || '').trim(),
           file,
           rowIndex: currentDataRow
         });
@@ -380,9 +397,13 @@ export function mergeProposalRow(
   const currentVerbatim = existingRow[1] || '';
   const currentSource = existingRow[2] || '';
   const currentPage = existingRow[3] || '';
-  const kategorie = existingRow[4] || 'Sonstiges';
-  const cluster = existingRow.length >= 7 ? (existingRow[5] || 'Allgemein') : (incoming.cluster || 'Allgemein');
+  const existingKategorie = existingRow[4] || 'Sonstiges';
+  const existingCluster = existingRow.length >= 7 ? (existingRow[5] || 'Allgemein') : 'Allgemein';
   const currentDate = existingRow.length >= 7 ? (existingRow[6] || '') : (existingRow[5] || '');
+
+  // Aggregate categories and clusters so merged proposals belong to all respective domains
+  const kategorie = aggregateTags(existingKategorie, incoming.kategorie, 'Sonstiges');
+  const cluster = aggregateTags(existingCluster, incoming.cluster, 'Allgemein');
 
   const matches = currentVerbatim.match(/\b\d+\)/g);
   const nextNum = matches ? matches.length + 1 : 2;

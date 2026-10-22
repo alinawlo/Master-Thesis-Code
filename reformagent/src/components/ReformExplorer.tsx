@@ -25,7 +25,11 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Eye
+  Eye,
+  Layers,
+  Tag,
+  FolderTree,
+  Edit3
 } from 'lucide-react';
 import { 
   Card, 
@@ -136,6 +140,32 @@ const CLUSTER_COLORS = [
   'bg-stone-200 text-stone-800 border-stone-300',
 ];
 
+const TAXONOMY_CATEGORIES = [
+  "IT-Infrastruktur",
+  "Organisation",
+  "Strategie",
+  "Personal",
+  "Gesetzgebung",
+  "Föderalismus",
+  "Leistungen & Prozesse",
+  "Governance",
+  "Sonstiges"
+];
+
+const COMMON_CLUSTERS = [
+  "Open Source",
+  "Standards",
+  "Nachhaltigkeit",
+  "Digital-Check",
+  "Digitalministerium",
+  "Zentrale Steuerung",
+  "Cloud",
+  "Souveränität",
+  "Registermodernisierung",
+  "OZG",
+  "Allgemein"
+];
+
 function getClusterBadge(cluster: string) {
   if (!cluster || cluster.trim().toLowerCase() === 'allgemein') {
     return 'bg-zinc-100 text-zinc-700 border-zinc-200';
@@ -156,7 +186,7 @@ function getCategoryBadge(category: string) {
   if (cat.includes('infra') || cat.includes('it-') || cat.includes('digital')) {
     return 'bg-sky-100 text-sky-800 border-sky-200';
   }
-  if (cat.includes('bürokratie') || cat.includes('abbau') || cat.includes('prozess')) {
+  if (cat.includes('bürokratie') || cat.includes('abbau') || cat.includes('prozess') || cat.includes('leistung')) {
     return 'bg-emerald-100 text-emerald-800 border-emerald-200';
   }
   if (cat.includes('finanz') || cat.includes('steuer') || cat.includes('budget') || cat.includes('haushalt')) {
@@ -164,6 +194,18 @@ function getCategoryBadge(category: string) {
   }
   if (cat.includes('recht') || cat.includes('gesetz') || cat.includes('regul')) {
     return 'bg-rose-100 text-rose-800 border-rose-200';
+  }
+  if (cat.includes('personal') || cat.includes('mitarbeiter') || cat.includes('hr') || cat.includes('fortbildung')) {
+    return 'bg-teal-100 text-teal-800 border-teal-200';
+  }
+  if (cat.includes('strategie') || cat.includes('vision') || cat.includes('planung')) {
+    return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+  }
+  if (cat.includes('organisation') || cat.includes('struktur')) {
+    return 'bg-blue-100 text-blue-800 border-blue-200';
+  }
+  if (cat.includes('föderalismus') || cat.includes('bund') || cat.includes('länder') || cat.includes('foederal')) {
+    return 'bg-orange-100 text-orange-800 border-orange-200';
   }
   return 'bg-slate-100 text-slate-700 border-slate-200';
 }
@@ -341,6 +383,8 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   const [isScraping, setIsScraping] = useState(false);
   const [localFiles, setLocalFiles] = useState<string[]>([]);
   const [proposals, setProposals] = useState<any[]>([]);
+  const [isLoadingDocs, setIsLoadingDocs] = useState(true);
+  const [isLoadingProposals, setIsLoadingProposals] = useState(true);
   
   // Retrieved Documents Collapse/Expand State
   const [isDocsExpanded, setIsDocsExpanded] = useState(false);
@@ -393,6 +437,30 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [mergedSimilarity, setMergedSimilarity] = useState<number | null>(null);
   const [isLoadingSimilarity, setIsLoadingSimilarity] = useState(false);
+
+  // Taxonomy Governance State
+  const [taxonomy, setTaxonomy] = useState<Record<string, string[]>>({});
+  const [taxonomyStats, setTaxonomyStats] = useState<{
+    categoryCounts: Record<string, number>;
+    clusterCounts: Record<string, number>;
+    totalProposals: number;
+  }>({ categoryCounts: {}, clusterCounts: {}, totalProposals: 0 });
+  const [isTaxonomyManagerOpen, setIsTaxonomyManagerOpen] = useState(false);
+  const [taxonomySearchTerm, setTaxonomySearchTerm] = useState('');
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [newClusterInputs, setNewClusterInputs] = useState<Record<string, string>>({});
+  const [addingClusterForCat, setAddingClusterForCat] = useState<string | null>(null);
+  const [editingCategoryKey, setEditingCategoryKey] = useState<string | null>(null);
+  const [editCategoryName, setEditCategoryName] = useState('');
+  const [editingClusterItem, setEditingClusterItem] = useState<{ category: string; cluster: string } | null>(null);
+  const [editClusterName, setEditClusterName] = useState('');
+
+  // Inline Add in EditProposalModal
+  const [inlineNewCategory, setInlineNewCategory] = useState('');
+  const [showInlineAddCategory, setShowInlineAddCategory] = useState(false);
+  const [inlineNewCluster, setInlineNewCluster] = useState('');
+  const [showInlineAddCluster, setShowInlineAddCluster] = useState(false);
 
   // Helper to extract Version 1 and Version 2 from a merged proposal
   const getMergedVersions = (proposal: ReformProposalItem | null) => {
@@ -510,6 +578,233 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     }
   };
 
+  const loadTaxonomyData = async () => {
+    try {
+      const res = await fetch('/api/taxonomy');
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.taxonomy) {
+          setTaxonomy(data.taxonomy);
+          setTaxonomyStats({
+            categoryCounts: data.categoryCounts || {},
+            clusterCounts: data.clusterCounts || {},
+            totalProposals: data.totalProposals || 0
+          });
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load taxonomy:', e);
+    }
+  };
+
+  const handleAddCategory = async (catName: string) => {
+    const clean = catName.trim();
+    if (!clean) return;
+    try {
+      const res = await fetch('/api/taxonomy/add-category', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: clean })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.taxonomy) setTaxonomy(data.taxonomy);
+        toast.success(`Category "${clean}" added to taxonomy.`);
+        setNewCategoryName('');
+        setIsAddingCategory(false);
+        loadTaxonomyData();
+      } else {
+        const err = await res.json();
+        toast.error(`Error: ${err.error || 'Failed to add category'}`);
+      }
+    } catch (e: any) {
+      toast.error(`Error adding category: ${e.message}`);
+    }
+  };
+
+  const handleRenameCategory = async (oldCat: string, newCat: string) => {
+    const cleanNew = newCat.trim();
+    if (!cleanNew || cleanNew === oldCat) {
+      setEditingCategoryKey(null);
+      return;
+    }
+    try {
+      const res = await fetch('/api/taxonomy/rename-category', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ oldCategory: oldCat, newCategory: cleanNew })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.taxonomy) setTaxonomy(data.taxonomy);
+        toast.success(`Renamed "${oldCat}" to "${cleanNew}" (${data.affectedProposals || 0} proposals updated).`);
+        setEditingCategoryKey(null);
+        loadTaxonomyData();
+        loadProposals();
+      } else {
+        const err = await res.json();
+        toast.error(`Error: ${err.error || 'Failed to rename'}`);
+      }
+    } catch (e: any) {
+      toast.error(`Error renaming category: ${e.message}`);
+    }
+  };
+
+  const handleDeleteCategory = async (catToDelete: string) => {
+    const count = taxonomyStats.categoryCounts[catToDelete] || 0;
+    const msg = count > 0
+      ? `Category "${catToDelete}" is currently assigned to ${count} proposal(s). Deleting it will reassign these proposals to "Sonstiges". Continue?`
+      : `Are you sure you want to delete category "${catToDelete}" from the taxonomy?`;
+    if (!window.confirm(msg)) return;
+
+    try {
+      const res = await fetch('/api/taxonomy/delete-category', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: catToDelete, reassignTo: 'Sonstiges' })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.taxonomy) setTaxonomy(data.taxonomy);
+        toast.success(`Category "${catToDelete}" deleted (${data.affectedProposals || 0} proposals updated).`);
+        loadTaxonomyData();
+        loadProposals();
+      } else {
+        const err = await res.json();
+        toast.error(`Error: ${err.error || 'Failed to delete'}`);
+      }
+    } catch (e: any) {
+      toast.error(`Error deleting category: ${e.message}`);
+    }
+  };
+
+  const handleAddCluster = async (category: string, clusterName: string) => {
+    const cleanClu = clusterName.trim();
+    if (!cleanClu) return;
+    try {
+      const res = await fetch('/api/taxonomy/add-cluster', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category, cluster: cleanClu })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.taxonomy) setTaxonomy(data.taxonomy);
+        toast.success(`Cluster "${cleanClu}" added under "${category}".`);
+        setNewClusterInputs(prev => ({ ...prev, [category]: '' }));
+        setAddingClusterForCat(null);
+        loadTaxonomyData();
+      } else {
+        const err = await res.json();
+        toast.error(`Error: ${err.error || 'Failed to add cluster'}`);
+      }
+    } catch (e: any) {
+      toast.error(`Error adding cluster: ${e.message}`);
+    }
+  };
+
+  const handleRenameCluster = async (category: string, oldCluster: string, newCluster: string) => {
+    const cleanNew = newCluster.trim();
+    if (!cleanNew || cleanNew === oldCluster) {
+      setEditingClusterItem(null);
+      return;
+    }
+    try {
+      const res = await fetch('/api/taxonomy/rename-cluster', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category, oldCluster, newCluster: cleanNew })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.taxonomy) setTaxonomy(data.taxonomy);
+        toast.success(`Renamed "${oldCluster}" to "${cleanNew}" (${data.affectedProposals || 0} proposals updated).`);
+        setEditingClusterItem(null);
+        loadTaxonomyData();
+        loadProposals();
+      } else {
+        const err = await res.json();
+        toast.error(`Error: ${err.error || 'Failed to rename'}`);
+      }
+    } catch (e: any) {
+      toast.error(`Error renaming cluster: ${e.message}`);
+    }
+  };
+
+  const handleDeleteCluster = async (category: string, clusterToDelete: string) => {
+    const count = taxonomyStats.clusterCounts[clusterToDelete] || 0;
+    const msg = count > 0
+      ? `Cluster "${clusterToDelete}" is currently assigned to ${count} proposal(s). Deleting it will reassign those to "Allgemein". Continue?`
+      : `Are you sure you want to delete cluster "${clusterToDelete}"?`;
+    if (!window.confirm(msg)) return;
+
+    try {
+      const res = await fetch('/api/taxonomy/delete-cluster', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category, cluster: clusterToDelete, reassignTo: 'Allgemein' })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.taxonomy) setTaxonomy(data.taxonomy);
+        toast.success(`Cluster "${clusterToDelete}" deleted (${data.affectedProposals || 0} proposals updated).`);
+        loadTaxonomyData();
+        loadProposals();
+      } else {
+        const err = await res.json();
+        toast.error(`Error: ${err.error || 'Failed to delete'}`);
+      }
+    } catch (e: any) {
+      toast.error(`Error deleting cluster: ${e.message}`);
+    }
+  };
+
+  const handleInlineAddCategory = async () => {
+    const clean = inlineNewCategory.trim();
+    if (!clean) return;
+    await handleAddCategory(clean);
+    const selectedCats = (editFormData.category || '').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+    if (!selectedCats.includes(clean)) {
+      const updated = selectedCats.filter((c: string) => c !== 'Sonstiges');
+      updated.push(clean);
+      setEditFormData(prev => ({ ...prev, category: updated.join(', ') }));
+    }
+    setInlineNewCategory('');
+    setShowInlineAddCategory(false);
+  };
+
+  const handleInlineDeleteCategory = async (catToDelete: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    await handleDeleteCategory(catToDelete);
+    const selectedCats = (editFormData.category || '').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+    const updated = selectedCats.filter((c: string) => c !== catToDelete);
+    setEditFormData(prev => ({ ...prev, category: updated.length > 0 ? updated.join(', ') : 'Sonstiges' }));
+  };
+
+  const handleInlineAddCluster = async () => {
+    const clean = inlineNewCluster.trim();
+    if (!clean) return;
+    const primaryCat = (editFormData.category || 'Sonstiges').split(/[,;/]+/)[0]?.trim() || 'Sonstiges';
+    await handleAddCluster(primaryCat, clean);
+    const selectedClusters = (editFormData.cluster || '').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+    if (!selectedClusters.some((c: string) => c.toLowerCase() === clean.toLowerCase())) {
+      const updated = selectedClusters.filter((c: string) => c.toLowerCase() !== 'allgemein');
+      updated.push(clean);
+      setEditFormData(prev => ({ ...prev, cluster: updated.join(', ') }));
+    }
+    setInlineNewCluster('');
+    setShowInlineAddCluster(false);
+  };
+
+  const handleInlineDeleteCluster = async (cluToDelete: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const primaryCat = (editFormData.category || 'Sonstiges').split(/[,;/]+/)[0]?.trim() || 'Sonstiges';
+    await handleDeleteCluster(primaryCat, cluToDelete);
+    const selectedClusters = (editFormData.cluster || '').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+    const updated = selectedClusters.filter((c: string) => c.toLowerCase() !== cluToDelete.toLowerCase());
+    setEditFormData(prev => ({ ...prev, cluster: updated.length > 0 ? updated.join(', ') : 'Allgemein' }));
+  };
+
   const handleDeleteSpecificVersion = async (versionIndex: 1 | 2) => {
     if (!deleteVersionProposal) return;
     const confirmMsg = `Are you sure you want to delete Proposal ${versionIndex}? This cannot be undone.`;
@@ -611,12 +906,20 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   });
 
   const uniqueCategories = Array.from(
-    new Set(proposals.map(p => (p.category || '').trim()).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b));
+    new Set([
+      ...TAXONOMY_CATEGORIES,
+      ...Object.keys(taxonomy),
+      ...proposals.flatMap(p => (p.category || '').split(/[,;/]+/).map((c: string) => c.trim()).filter(Boolean))
+    ])
+  ).sort((a: string, b: string) => a.localeCompare(b));
 
   const uniqueClusters = Array.from(
-    new Set(proposals.map(p => (p.cluster || '').trim()).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b));
+    new Set([
+      ...COMMON_CLUSTERS,
+      ...Object.values(taxonomy).flat(),
+      ...proposals.flatMap(p => (p.cluster || '').split(/[,;/]+/).map((c: string) => c.trim()).filter(Boolean))
+    ])
+  ).sort((a: string, b: string) => a.localeCompare(b));
 
   // Count proposals that contain multiple proposal statements (merged proposals)
   const multipleProposalsCount = proposals.filter(p => Boolean(getMergedVersions(p))).length;
@@ -638,13 +941,13 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     const matchesDate = selectedDateFilter === 'ALL' || 
       getProposalDates(p.processedAt || '').includes(selectedDateFilter);
 
-    // 4. Category Filter
+    // 4. Category Filter (multi-category aware)
     const matchesCategory = selectedCategoryFilter === 'ALL' ||
-      (p.category || '').trim() === selectedCategoryFilter;
+      (p.category || '').split(/[,;/]+/).map((c: string) => c.trim().toLowerCase()).includes(selectedCategoryFilter.trim().toLowerCase());
 
-    // 5. Cluster Filter
+    // 5. Cluster Filter (multi-cluster aware)
     const matchesCluster = selectedClusterFilter === 'ALL' ||
-      (p.cluster || '').trim() === selectedClusterFilter;
+      (p.cluster || '').split(/[,;/]+/).map((c: string) => c.trim().toLowerCase()).includes(selectedClusterFilter.trim().toLowerCase());
 
     // 6. Multiple Proposals in Statement Filter
     const matchesMultipleProposals = !showMultipleProposalsOnly || Boolean(getMergedVersions(p));
@@ -691,20 +994,28 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     toast.success(`Exported ${filteredProposals.length} filtered proposals.`);
   };
 
-  const fetchAndSet = async <T,>(url: string, setter: (data: T) => void, label: string) => {
+  const fetchAndSet = async <T,>(url: string, setter: (data: T) => void, label: string): Promise<T | null> => {
     try {
       const response = await fetch(url);
       if (response.ok) {
         const data = await response.json();
         setter(data);
+        return data;
       }
     } catch (e) {
       console.error(`Failed to load ${label}:`, e);
     }
+    return null;
   };
 
   const loadLocalFiles = () => fetchAndSet<string[]>('/api/list-pdfs', setLocalFiles, 'local files');
-  const loadProposals = () => fetchAndSet<any[]>('/api/list-proposals', setProposals, 'proposals');
+  const loadProposals = async () => {
+    try {
+      return await fetchAndSet<any[]>('/api/list-proposals', setProposals, 'proposals');
+    } finally {
+      setIsLoadingProposals(false);
+    }
+  };
   const loadProcessedDocs = () => fetchAndSet<ProcessedDocItem[]>('/api/list-processed-documents', setProcessedDocs, 'processed docs');
 
   const handleDeleteProcessedBatch = async (filesToDelete: string[]) => {
@@ -766,9 +1077,18 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   };
 
   useEffect(() => {
-    loadLocalFiles();
+    setIsLoadingDocs(true);
+    setIsLoadingProposals(true);
+
+    Promise.all([
+      loadLocalFiles(),
+      loadProcessedDocs()
+    ]).finally(() => {
+      setIsLoadingDocs(false);
+    });
+
     loadProposals();
-    loadProcessedDocs();
+    loadTaxonomyData();
   }, [documents, refreshTrigger]);
 
   useEffect(() => {
@@ -776,6 +1096,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
       loadProcessedDocs();
       loadProposals();
       loadLocalFiles();
+      loadTaxonomyData();
     };
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
@@ -935,7 +1256,11 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                   Total Retrieved Documents
                 </CardDescription>
                 <CardTitle className="text-3xl font-mono text-sky-950 mt-1">
-                  {totalDocsCount}
+                  {isLoadingDocs ? (
+                    <div className="h-9 w-14 bg-sky-200/60 rounded animate-pulse" />
+                  ) : (
+                    totalDocsCount
+                  )}
                 </CardTitle>
               </div>
 
@@ -949,7 +1274,11 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                     Unprocessed Documents
                   </div>
                   <div className="text-base font-mono font-bold text-sky-900/90 leading-tight">
-                    {unprocessedFiles.length}
+                    {isLoadingDocs ? (
+                      <div className="h-4 w-7 bg-sky-200/50 rounded animate-pulse mt-0.5" />
+                    ) : (
+                      unprocessedFiles.length
+                    )}
                   </div>
                 </div>
 
@@ -962,7 +1291,11 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                     Processed Documents
                   </div>
                   <div className="text-base font-mono font-bold text-sky-900/90 leading-tight">
-                    {processedDocs.length}
+                    {isLoadingDocs ? (
+                      <div className="h-4 w-7 bg-sky-200/50 rounded animate-pulse mt-0.5" />
+                    ) : (
+                      processedDocs.length
+                    )}
                   </div>
                 </div>
               </div>
@@ -976,7 +1309,11 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
           <CardHeader className="px-5" style={{ paddingTop: '9.5px', paddingBottom: '9.5px' }}>
             <CardDescription className="text-[11px] uppercase font-mono font-bold tracking-wider text-purple-900">Total Extracted Reforms</CardDescription>
             <CardTitle className="text-3xl font-mono text-purple-950 mt-1">
-              {proposals.length}
+              {isLoadingProposals ? (
+                <div className="h-9 w-16 bg-purple-200/60 rounded animate-pulse" />
+              ) : (
+                proposals.length
+              )}
             </CardTitle>
           </CardHeader>
         </Card>
@@ -1022,12 +1359,20 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
           <div className="flex items-center gap-2">
             {activeDocTab === 'retrieved' ? (
               <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200">
-                {unprocessedFiles.length} Found
+                {isLoadingDocs ? (
+                  <span className="inline-block w-10 h-3 bg-sky-200/60 rounded animate-pulse align-middle" />
+                ) : (
+                  `${unprocessedFiles.length} Found`
+                )}
               </span>
             ) : (
               <div className="flex items-center gap-2">
                 <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {processedDocs.length} Found
+                  {isLoadingDocs ? (
+                    <span className="inline-block w-10 h-3 bg-emerald-200/60 rounded animate-pulse align-middle" />
+                  ) : (
+                    `${processedDocs.length} Found`
+                  )}
                 </span>
                 {processedDocs.length > 0 && (
                   <div className="flex items-center gap-2 ml-2">
@@ -1092,7 +1437,21 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
         </div>
 
         {activeDocTab === 'retrieved' ? (
-          unprocessedFiles.length === 0 ? (
+          isLoadingDocs ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
+              {Array.from({ length: 2 }).map((_, i) => (
+                <div key={i} className="bg-white border border-zinc-200/90 rounded-xl p-2 flex items-center justify-between shadow-2xs">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-8 h-8 rounded-lg bg-sky-100/70 animate-pulse shrink-0" />
+                    <div className="flex-1 space-y-1.5 min-w-0">
+                      <div className="h-3.5 bg-zinc-200/70 rounded animate-pulse w-3/4" />
+                      <div className="h-2.5 bg-zinc-100 rounded animate-pulse w-1/3" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : unprocessedFiles.length === 0 ? (
             <p className="text-xs text-muted-foreground italic py-6 text-center">
               No unprocessed documents found in the repository. Use "Discover New Documents" or "Upload New Document" to add policy documents.
             </p>
@@ -1174,7 +1533,21 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
             </div>
           )
         ) : (
-          processedDocs.length === 0 ? (
+          isLoadingDocs ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
+              {Array.from({ length: 2 }).map((_, i) => (
+                <div key={i} className="bg-white border border-zinc-200/90 rounded-xl p-2 flex items-center justify-between shadow-2xs">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-100/70 animate-pulse shrink-0" />
+                    <div className="flex-1 space-y-1.5 min-w-0">
+                      <div className="h-3.5 bg-zinc-200/70 rounded animate-pulse w-3/4" />
+                      <div className="h-2.5 bg-zinc-100 rounded animate-pulse w-1/3" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : processedDocs.length === 0 ? (
             <p className="text-xs text-muted-foreground italic py-6 text-center">
               No processed documents recorded yet. Once extractions are completed, documents will appear here.
             </p>
@@ -1290,7 +1663,11 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
             <div className="flex items-center gap-3">
               <CardTitle className="text-lg font-bold text-zinc-900 shrink-0">Reformation Proposals</CardTitle>
               <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-900 border border-purple-200 shadow-2xs">
-                {filteredProposals.length} Total
+                {isLoadingProposals ? (
+                  <span className="inline-block w-12 h-3 bg-purple-200/60 rounded animate-pulse align-middle" />
+                ) : (
+                  `${filteredProposals.length} Total`
+                )}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 justify-end">
@@ -1371,6 +1748,20 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
               >
                 <Download className="w-4 h-4 text-emerald-600" />
                 Download Master CSV
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex items-center gap-1.5 shrink-0 border border-purple-200 bg-purple-50/70 hover:bg-purple-100 text-purple-900 font-semibold shadow-2xs h-9 text-xs rounded-lg cursor-pointer"
+                onClick={() => setIsTaxonomyManagerOpen(true)}
+                title="Manage administrative categories & clusters globally"
+              >
+                <Layers className="w-4 h-4 text-purple-600" />
+                Taxonomy Manager
+                <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px] bg-purple-200/80 text-purple-950 border-none font-bold">
+                  {Object.keys(taxonomy).length || 8}
+                </Badge>
               </Button>
               <div className="relative w-56 md:w-64 shrink-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -1672,7 +2063,42 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 </TableHeader>
                 <TableBody>
                   <AnimatePresence initial={false}>
-                    {filteredProposals.length === 0 ? (
+                    {isLoadingProposals ? (
+                      Array.from({ length: 6 }).map((_, idx) => (
+                        <TableRow key={`skeleton-row-${idx}`} className="border-b border-dashed border-zinc-200">
+                          {isProposalSelectMode && (
+                            <TableCell className="w-10 text-center py-4 border-r border-dashed border-zinc-200">
+                              <div className="w-4 h-4 bg-zinc-200/60 rounded animate-pulse mx-auto" />
+                            </TableCell>
+                          )}
+                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                            <div className="h-4 bg-zinc-200/70 rounded animate-pulse w-3/4 mb-1.5" />
+                            <div className="h-3 bg-zinc-100 rounded animate-pulse w-1/2" />
+                          </TableCell>
+                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                            <div className="h-4 bg-zinc-200/50 rounded animate-pulse w-2/3" />
+                          </TableCell>
+                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                            <div className="h-5 w-16 bg-zinc-200/60 rounded-md animate-pulse" />
+                          </TableCell>
+                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                            <div className="h-5 w-20 bg-zinc-200/60 rounded-md animate-pulse" />
+                          </TableCell>
+                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                            <div className="h-4 bg-zinc-200/50 rounded animate-pulse w-32" />
+                          </TableCell>
+                          <TableCell className="text-center px-3 py-4 border-r border-dashed border-zinc-200">
+                            <div className="h-4 w-6 bg-zinc-200/60 rounded animate-pulse mx-auto" />
+                          </TableCell>
+                          <TableCell className="text-right px-3 py-4 border-r border-dashed border-zinc-200">
+                            <div className="h-4 w-20 bg-zinc-200/60 rounded animate-pulse ml-auto" />
+                          </TableCell>
+                          <TableCell className="text-center px-2 py-4">
+                            <div className="h-7 w-12 bg-zinc-200/60 rounded animate-pulse mx-auto" />
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : filteredProposals.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={isProposalSelectMode ? 9 : 8} className="text-center py-12 text-muted-foreground italic">
                           No proposals found. Click "Discover New Documents" or "Upload New Document" to start.
@@ -1720,14 +2146,30 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                               </div>
                             </TableCell>
                             <TableCell className="align-middle px-3 whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
-                              <span className={`inline-block whitespace-nowrap font-semibold text-[10px] px-2.5 py-0.5 rounded-md border ${getCategoryBadge(proposal.category)}`}>
-                                {proposal.category}
-                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {(proposal.category || 'Sonstiges')
+                                  .split(/[,;/]+/)
+                                  .map((c: string) => c.trim())
+                                  .filter(Boolean)
+                                  .map((cat: string, idx: number) => (
+                                    <span key={idx} className={`inline-block whitespace-nowrap font-semibold text-[10px] px-2.5 py-0.5 rounded-md border ${getCategoryBadge(cat)}`}>
+                                      {cat}
+                                    </span>
+                                  ))}
+                              </div>
                             </TableCell>
                             <TableCell className="align-middle px-3 whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
-                              <span className={`inline-block whitespace-nowrap font-medium text-[10px] px-2.5 py-0.5 rounded-md border shadow-2xs ${getClusterBadge(proposal.cluster)}`}>
-                                {proposal.cluster || "Sonstiges"}
-                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {(proposal.cluster || 'Sonstiges')
+                                  .split(/[,;/]+/)
+                                  .map((c: string) => c.trim())
+                                  .filter(Boolean)
+                                  .map((clu: string, idx: number) => (
+                                    <span key={idx} className={`inline-block whitespace-nowrap font-medium text-[10px] px-2.5 py-0.5 rounded-md border shadow-2xs ${getClusterBadge(clu)}`}>
+                                      {clu}
+                                    </span>
+                                  ))}
+                              </div>
                             </TableCell>
                             <TableCell className="align-middle px-3 whitespace-normal break-words border-r border-dashed border-zinc-200 dark:border-zinc-800">
                               <div className="max-w-[280px]">
@@ -2126,47 +2568,220 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 />
               </div>
 
-              {/* Category, Cluster, Source, Page in responsive grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-zinc-700 block mb-1">
-                    Category (Kategorie)
+              {/* Multi-Category Selector */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                    Categories (Multi-Select Taxonomy)
                   </label>
-                  <select
-                    className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
-                    value={editFormData.category}
-                    onChange={e => setEditFormData(prev => ({ ...prev, category: e.target.value }))}
-                  >
-                    {[
-                      "IT-Infrastruktur",
-                      "Organisation",
-                      "Strategie",
-                      "Personal",
-                      "Gesetzgebung",
-                      "Föderalismus",
-                      "Leistungen & Prozesse",
-                      "Governance",
-                      "Sonstiges"
-                    ].map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
+                  <span className="text-[11px] text-muted-foreground">
+                    Selected: {editFormData.category || "None"}
+                  </span>
                 </div>
+                <div className="flex flex-wrap gap-1.5 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50">
+                  {uniqueCategories.map(cat => {
+                    const selectedCats = (editFormData.category || '')
+                      .split(/[,;/]+/)
+                      .map(s => s.trim())
+                      .filter(Boolean);
+                    const isSelected = selectedCats.includes(cat);
+                    const isCustom = !TAXONOMY_CATEGORIES.slice(0, 8).includes(cat) && cat !== "Sonstiges";
+                    return (
+                      <div
+                        key={cat}
+                        className={`text-xs px-2.5 py-1 rounded-md border font-medium transition-all flex items-center gap-1.5 ${
+                          isSelected
+                            ? `${getCategoryBadge(cat)} ring-1 ring-offset-1 ring-zinc-400 font-semibold shadow-xs`
+                            : 'bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700 hover:border-zinc-400'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            let next: string[];
+                            if (isSelected) {
+                              next = selectedCats.filter(c => c !== cat);
+                              if (next.length === 0) next = ["Sonstiges"];
+                            } else {
+                              next = selectedCats.filter(c => c !== "Sonstiges");
+                              next.push(cat);
+                            }
+                            setEditFormData(prev => ({ ...prev, category: next.join(', ') }));
+                          }}
+                          className="flex items-center gap-1 cursor-pointer"
+                        >
+                          {isSelected && <Check className="w-3 h-3 inline-block" />}
+                          {cat}
+                        </button>
+                        {isCustom && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleInlineDeleteCategory(cat, e)}
+                            className="text-zinc-400 hover:text-rose-600 transition-colors p-0.5 rounded cursor-pointer"
+                            title={`Delete category "${cat}" from taxonomy`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
 
-                <div>
-                  <label className="text-xs font-bold text-zinc-700 block mb-1">
-                    Cluster (Sub-Thema)
-                  </label>
-                  <Input
-                    className="text-xs h-9"
-                    value={editFormData.cluster}
-                    onChange={e => setEditFormData(prev => ({ ...prev, cluster: e.target.value }))}
-                    placeholder="e.g. Open Source, Standards..."
-                  />
+                  {showInlineAddCategory ? (
+                    <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-zinc-800 rounded-md border border-indigo-200 shadow-2xs">
+                      <Input
+                        className="h-6 text-xs w-36 px-2 py-0 border-none focus-visible:ring-0"
+                        placeholder="New Category name..."
+                        value={inlineNewCategory}
+                        onChange={e => setInlineNewCategory(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleInlineAddCategory();
+                          }
+                        }}
+                        autoFocus
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-6 text-[10px] px-2 bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+                        onClick={handleInlineAddCategory}
+                      >
+                        Add
+                      </Button>
+                      <button
+                        type="button"
+                        className="p-1 text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                        onClick={() => {
+                          setShowInlineAddCategory(false);
+                          setInlineNewCategory('');
+                        }}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowInlineAddCategory(true)}
+                      className="text-xs px-2.5 py-1 rounded-md border border-dashed border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-zinc-400 hover:text-zinc-900 transition-colors flex items-center gap-1 cursor-pointer bg-white dark:bg-zinc-800"
+                    >
+                      <Plus className="w-3 h-3 text-indigo-500" />
+                      New Category
+                    </button>
+                  )}
                 </div>
+              </div>
 
+              {/* Cluster with quick-select chips */}
+              <div>
+                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
+                  Cluster (Sub-Themen / Tags)
+                </label>
+                <Input
+                  className="text-xs h-9 mb-1.5"
+                  value={editFormData.cluster}
+                  onChange={e => setEditFormData(prev => ({ ...prev, cluster: e.target.value }))}
+                  placeholder="e.g. Open Source, Standards, Cloud..."
+                />
+                <div className="flex flex-wrap gap-1 items-center">
+                  {uniqueClusters.map(clusterName => {
+                    const selectedClusters = (editFormData.cluster || '')
+                      .split(/[,;/]+/)
+                      .map(s => s.trim())
+                      .filter(Boolean);
+                    const isSelected = selectedClusters.some(c => c.toLowerCase() === clusterName.toLowerCase());
+                    const isCustom = !COMMON_CLUSTERS.includes(clusterName);
+                    return (
+                      <div
+                        key={clusterName}
+                        className={`text-[10px] px-2 py-0.5 rounded border transition-colors flex items-center gap-1 ${
+                          isSelected
+                            ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 font-medium'
+                            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-200'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            let next: string[];
+                            if (isSelected) {
+                              next = selectedClusters.filter(c => c.toLowerCase() !== clusterName.toLowerCase());
+                            } else {
+                              next = [...selectedClusters, clusterName];
+                            }
+                            setEditFormData(prev => ({ ...prev, cluster: next.join(', ') }));
+                          }}
+                          className="cursor-pointer"
+                        >
+                          {isSelected ? `✓ ${clusterName}` : `+ ${clusterName}`}
+                        </button>
+                        {isCustom && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleInlineDeleteCluster(clusterName, e)}
+                            className="text-zinc-400 hover:text-rose-500 p-0.5 transition-colors cursor-pointer"
+                            title={`Delete cluster "${clusterName}"`}
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {showInlineAddCluster ? (
+                    <div className="flex items-center gap-1 p-0.5 bg-white dark:bg-zinc-800 rounded border border-zinc-300 shadow-2xs">
+                      <Input
+                        className="h-5 text-[10px] w-28 px-1.5 py-0 border-none focus-visible:ring-0"
+                        placeholder="New Cluster..."
+                        value={inlineNewCluster}
+                        onChange={e => setInlineNewCluster(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleInlineAddCluster();
+                          }
+                        }}
+                        autoFocus
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-5 text-[9px] px-1.5 bg-zinc-900 text-white hover:bg-zinc-800 cursor-pointer"
+                        onClick={handleInlineAddCluster}
+                      >
+                        Add
+                      </Button>
+                      <button
+                        type="button"
+                        className="p-0.5 text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                        onClick={() => {
+                          setShowInlineAddCluster(false);
+                          setInlineNewCluster('');
+                        }}
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowInlineAddCluster(true)}
+                      className="text-[10px] px-2 py-0.5 rounded border border-dashed border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-zinc-400 hover:text-zinc-900 transition-colors flex items-center gap-1 cursor-pointer bg-white dark:bg-zinc-800"
+                    >
+                      <Plus className="w-2.5 h-2.5 text-zinc-500" />
+                      New Cluster
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Source Document & Page in responsive grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-zinc-700 block mb-1">
+                  <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
                     Source Document (Quelldokument)
                   </label>
                   <Input
@@ -2178,7 +2793,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-zinc-700 block mb-1">
+                  <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
                     Page (Seitennummer)
                   </label>
                   <Input
@@ -2353,6 +2968,393 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
           </div>
         );
       })()}
+
+      {/* Global Taxonomy Governance Manager Modal */}
+      {isTaxonomyManagerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-zinc-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="px-6 py-5 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shadow-2xs">
+                  <FolderTree className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-zinc-900 flex items-center gap-2">
+                    Taxonomy Governance Manager
+                    <span className="text-xs font-mono font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
+                      {Object.keys(taxonomy).length} Bereiche / {Object.values(taxonomy).reduce((acc, arr) => acc + (arr?.length || 0), 0)} Clusters
+                    </span>
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Centralized taxonomy for reform areas and clusters. Synchronizes in real time with proposals and n8n classification pipelines.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTaxonomyManagerOpen(false)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Quick Stats & Controls Bar */}
+            <div className="px-6 py-3 border-b border-zinc-100 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+              {/* Search Bar */}
+              <div className="relative flex-1 min-w-[240px] max-w-md">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                <Input
+                  type="text"
+                  placeholder="Filter categories or clusters..."
+                  value={taxonomySearchTerm}
+                  onChange={(e) => setTaxonomySearchTerm(e.target.value)}
+                  className="pl-8 h-8 text-xs bg-zinc-50/60 border-zinc-200 rounded-lg focus:bg-white"
+                />
+                {taxonomySearchTerm && (
+                  <button
+                    onClick={() => setTaxonomySearchTerm('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+
+              {/* Add New Bereich Trigger */}
+              <div className="flex items-center gap-2">
+                {isAddingCategory ? (
+                  <div className="flex items-center gap-1.5 animate-in fade-in duration-150">
+                    <Input
+                      type="text"
+                      placeholder="New Bereich name..."
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleAddCategory(newCategoryName);
+                        if (e.key === 'Escape') {
+                          setIsAddingCategory(false);
+                          setNewCategoryName('');
+                        }
+                      }}
+                      className="h-8 text-xs w-48 border-indigo-300 focus:ring-1 focus:ring-indigo-500"
+                      autoFocus
+                    />
+                    <Button
+                      size="sm"
+                      className="h-8 px-2.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                      onClick={() => handleAddCategory(newCategoryName)}
+                      disabled={!newCategoryName.trim()}
+                    >
+                      <Check className="w-3.5 h-3.5 mr-1" /> Save
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2 text-xs"
+                      onClick={() => {
+                        setIsAddingCategory(false);
+                        setNewCategoryName('');
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    className="h-8 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5 shadow-2xs"
+                    onClick={() => setIsAddingCategory(true)}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New Bereich
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Main Taxonomy Hierarchy Tree */}
+            <div className="p-6 overflow-y-auto max-h-[60vh] space-y-4 bg-zinc-50/40">
+              {Object.keys(taxonomy).length === 0 ? (
+                <div className="text-center py-12 text-zinc-500">
+                  <FolderTree className="w-8 h-8 mx-auto text-zinc-300 mb-2" />
+                  <p className="text-sm font-semibold">No taxonomy loaded</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-3 text-xs"
+                    onClick={loadTaxonomyData}
+                  >
+                    Reload Taxonomy
+                  </Button>
+                </div>
+              ) : (
+                Object.entries(taxonomy)
+                  .filter(([cat, clusters]) => {
+                    if (!taxonomySearchTerm) return true;
+                    const term = taxonomySearchTerm.toLowerCase();
+                    if (cat.toLowerCase().includes(term)) return true;
+                    return (clusters || []).some(c => c.toLowerCase().includes(term));
+                  })
+                  .map(([cat, clusters]) => {
+                    const catCount = taxonomyStats.categoryCounts[cat] || 0;
+                    const isEditingThisCat = editingCategoryKey === cat;
+
+                    return (
+                      <div
+                        key={cat}
+                        className="bg-white border border-zinc-200 rounded-xl p-4 shadow-2xs hover:border-zinc-300 transition-all space-y-3"
+                      >
+                        {/* Category Row */}
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0" />
+                            {isEditingThisCat ? (
+                              <div className="flex items-center gap-1.5 flex-1 max-w-md">
+                                <Input
+                                  type="text"
+                                  value={editCategoryName}
+                                  onChange={(e) => setEditCategoryName(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleRenameCategory(cat, editCategoryName);
+                                    if (e.key === 'Escape') setEditingCategoryKey(null);
+                                  }}
+                                  className="h-7 text-xs font-semibold"
+                                  autoFocus
+                                />
+                                <Button
+                                  size="sm"
+                                  className="h-7 px-2 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                                  onClick={() => handleRenameCategory(cat, editCategoryName)}
+                                >
+                                  Save
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => setEditingCategoryKey(null)}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className={`text-xs font-bold px-2 py-0.5 rounded border ${getCategoryBadge(cat)}`}>
+                                  {cat}
+                                </span>
+                                <span className="text-[11px] font-mono text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded">
+                                  {catCount} {catCount === 1 ? 'proposal' : 'proposals'}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Category Actions */}
+                          {!isEditingThisCat && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-[11px] px-2 text-zinc-600 hover:text-zinc-900 border-zinc-200"
+                                title="Filter explorer by this category"
+                                onClick={() => {
+                                  setSelectedCategoryFilter(cat);
+                                  setIsTaxonomyManagerOpen(false);
+                                  toast.info(`Filtering proposals by category: "${cat}"`);
+                                }}
+                              >
+                                <Filter className="w-3 h-3 mr-1" />
+                                Filter
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-[11px] px-2 text-zinc-600 hover:text-zinc-900 border-zinc-200"
+                                title="Rename Bereich"
+                                onClick={() => {
+                                  setEditingCategoryKey(cat);
+                                  setEditCategoryName(cat);
+                                }}
+                              >
+                                <Pencil className="w-3 h-3 mr-1" />
+                                Rename
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-[11px] px-2 text-rose-600 hover:text-rose-800 border-rose-200 hover:bg-rose-50"
+                                title="Delete Bereich from taxonomy"
+                                onClick={() => handleDeleteCategory(cat)}
+                              >
+                                <Trash2 className="w-3 h-3 mr-1" />
+                                Delete
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Clusters Sub-Section */}
+                        <div className="pl-5 border-l-2 border-indigo-100 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
+                              Clusters ({(clusters || []).length})
+                            </span>
+                            {addingClusterForCat !== cat && (
+                              <button
+                                type="button"
+                                onClick={() => setAddingClusterForCat(cat)}
+                                className="text-[11px] font-medium text-indigo-600 hover:text-indigo-800 flex items-center gap-1 hover:underline cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" /> Add Cluster
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Add Cluster Inline Field */}
+                          {addingClusterForCat === cat && (
+                            <div className="flex items-center gap-1.5 p-2 rounded-lg bg-indigo-50/50 border border-indigo-200">
+                              <Input
+                                type="text"
+                                placeholder={`New cluster under ${cat}...`}
+                                value={newClusterInputs[cat] || ''}
+                                onChange={(e) => setNewClusterInputs(prev => ({ ...prev, [cat]: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleAddCluster(cat, newClusterInputs[cat] || '');
+                                  if (e.key === 'Escape') setAddingClusterForCat(null);
+                                }}
+                                className="h-7 text-xs bg-white"
+                                autoFocus
+                              />
+                              <Button
+                                size="sm"
+                                className="h-7 px-2.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                                onClick={() => handleAddCluster(cat, newClusterInputs[cat] || '')}
+                                disabled={!(newClusterInputs[cat] || '').trim()}
+                              >
+                                Save
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => setAddingClusterForCat(null)}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          )}
+
+                          {/* Clusters Chip List */}
+                          <div className="flex flex-wrap gap-1.5">
+                            {(clusters || []).map(clu => {
+                              const cluCount = taxonomyStats.clusterCounts[clu] || 0;
+                              const isEditingThisClu = editingClusterItem?.category === cat && editingClusterItem?.cluster === clu;
+
+                              if (isEditingThisClu) {
+                                return (
+                                  <div key={clu} className="flex items-center gap-1 bg-indigo-50 border border-indigo-300 rounded-full px-2 py-0.5">
+                                    <Input
+                                      type="text"
+                                      value={editClusterName}
+                                      onChange={(e) => setEditClusterName(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') handleRenameCluster(cat, clu, editClusterName);
+                                        if (e.key === 'Escape') setEditingClusterItem(null);
+                                      }}
+                                      className="h-5 text-[11px] w-28 px-1 py-0 bg-white"
+                                      autoFocus
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRenameCluster(cat, clu, editClusterName)}
+                                      className="text-indigo-600 hover:text-indigo-800"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingClusterItem(null)}
+                                      className="text-zinc-400 hover:text-zinc-600"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <div
+                                  key={clu}
+                                  className="group inline-flex items-center gap-1.5 bg-zinc-100 hover:bg-zinc-200/80 border border-zinc-200/80 text-zinc-800 text-[11px] font-medium px-2.5 py-0.5 rounded-full transition-all"
+                                >
+                                  <span>{clu}</span>
+                                  {cluCount > 0 && (
+                                    <span className="text-[9px] font-mono font-bold text-zinc-500 bg-white px-1 rounded">
+                                      {cluCount}
+                                    </span>
+                                  )}
+                                  <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-0.5 transition-opacity">
+                                    <button
+                                      type="button"
+                                      title={`Filter by cluster "${clu}"`}
+                                      onClick={() => {
+                                        setSelectedClusterFilter(clu);
+                                        setIsTaxonomyManagerOpen(false);
+                                        toast.info(`Filtering proposals by cluster: "${clu}"`);
+                                      }}
+                                      className="text-zinc-500 hover:text-indigo-600 cursor-pointer"
+                                    >
+                                      <Filter className="w-2.5 h-2.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Rename cluster"
+                                      onClick={() => {
+                                        setEditingClusterItem({ category: cat, cluster: clu });
+                                        setEditClusterName(clu);
+                                      }}
+                                      className="text-zinc-500 hover:text-indigo-600 cursor-pointer"
+                                    >
+                                      <Pencil className="w-2.5 h-2.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Delete cluster"
+                                      onClick={() => handleDeleteCluster(cat, clu)}
+                                      className="text-zinc-500 hover:text-rose-600 cursor-pointer"
+                                    >
+                                      <X className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3 border-t border-zinc-100 flex items-center justify-between bg-zinc-50/50 shrink-0">
+              <span className="text-xs text-zinc-500">
+                Total mapped database proposals: <strong className="text-zinc-800">{taxonomyStats.totalProposals}</strong>
+              </span>
+              <Button
+                size="sm"
+                className="h-8 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white"
+                onClick={() => setIsTaxonomyManagerOpen(false)}
+              >
+                Done
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

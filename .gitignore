@@ -14,8 +14,9 @@ reformagent/dist/
 reformagent/.env
 reformagent/.env*.local
 
-# Local CSV extracts directory
+# Local CSV extracts and documents directory
 reformagent/csvs/
+reformagent/documents/
 
 # IDE files
 .vscode/

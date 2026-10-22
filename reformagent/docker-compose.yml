@@ -17,7 +17,7 @@ services:
       - CREDENTIALS_OVERWRITE_DATA={"googlePalmApi":{"apiKey":"${GEMINI_API_KEY}"}}
     volumes:
       - n8n_data:/home/node/.n8n
-      - "${FILES_PATH:-./files}:/data"
+      - "${FILES_PATH:-./documents}:/data"
 
 volumes:
   n8n_data:

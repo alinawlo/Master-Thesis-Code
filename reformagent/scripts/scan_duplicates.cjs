@@ -2,8 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const filesDir = "/Users/ali/Desktop/Master Thesis/files";
-const processedDir = path.join(filesDir, "processed files");
+const filesDir = path.resolve(__dirname, "../documents");
+const processedDir = path.join(filesDir, "processed documents");
 
 function scanDirectory(dir, label) {
   if (!fs.existsSync(dir)) return [];
