@@ -34,6 +34,47 @@ interface DeduplicationReviewProps {
   onConfirm: (decisions: DeduplicationDecision[]) => void;
 }
 
+const CLUSTER_COLORS = [
+  'bg-blue-100 text-blue-800 border-blue-200',
+  'bg-emerald-100 text-emerald-800 border-emerald-200',
+  'bg-amber-100 text-amber-900 border-amber-200',
+  'bg-purple-100 text-purple-900 border-purple-200',
+  'bg-slate-200 text-slate-800 border-slate-300',
+  'bg-teal-100 text-teal-800 border-teal-200',
+  'bg-rose-100 text-rose-800 border-rose-200',
+  'bg-indigo-100 text-indigo-800 border-indigo-200',
+  'bg-sky-100 text-sky-800 border-sky-200',
+  'bg-orange-100 text-orange-800 border-orange-200',
+  'bg-cyan-100 text-cyan-800 border-cyan-200',
+  'bg-stone-200 text-stone-800 border-stone-300',
+];
+
+function getClusterBadge(cluster: string) {
+  if (!cluster || cluster.trim().toLowerCase() === 'allgemein') {
+    return 'bg-zinc-100 text-zinc-700 border-zinc-200';
+  }
+  let hash = 0;
+  const str = cluster.trim();
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  }
+  return CLUSTER_COLORS[hash % CLUSTER_COLORS.length];
+}
+
+function getBereichBadge(bereich: string) {
+  const b = (bereich || '').toLowerCase();
+  if (b.includes('governance')) return 'bg-purple-100 text-purple-900 border-purple-200';
+  if (b.includes('infra') || b.includes('it-') || b.includes('digital')) return 'bg-sky-100 text-sky-800 border-sky-200';
+  if (b.includes('bürokratie') || b.includes('abbau') || b.includes('prozess') || b.includes('leistung')) return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+  if (b.includes('finanz') || b.includes('steuer') || b.includes('budget') || b.includes('haushalt')) return 'bg-amber-100 text-amber-900 border-amber-200';
+  if (b.includes('recht') || b.includes('gesetz') || b.includes('regul')) return 'bg-rose-100 text-rose-800 border-rose-200';
+  if (b.includes('personal') || b.includes('mitarbeiter') || b.includes('hr') || b.includes('fortbildung')) return 'bg-teal-100 text-teal-800 border-teal-200';
+  if (b.includes('strategie') || b.includes('vision') || b.includes('planung')) return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+  if (b.includes('organisation') || b.includes('struktur')) return 'bg-blue-100 text-blue-800 border-blue-200';
+  if (b.includes('föderalismus') || b.includes('bund') || b.includes('länder') || b.includes('foederal')) return 'bg-orange-100 text-orange-800 border-orange-200';
+  return 'bg-slate-100 text-slate-700 border-slate-200';
+}
+
 export default function DeduplicationReview({
   isOpen,
   onClose,
@@ -219,9 +260,6 @@ export default function DeduplicationReview({
                     }`}>
                       {similarityPercent}% Match
                     </span>
-                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 border border-zinc-200">
-                      {item.incoming?.kategorie || 'Sonstiges'}
-                    </span>
                   </div>
 
                   {/* Decision Buttons (Untriggered by default) */}
@@ -270,6 +308,21 @@ export default function DeduplicationReview({
                           Page {item.incoming?.seitennummer || 'N/A'}
                         </span>
                       </div>
+
+                      {/* Domain & Cluster Badges */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(item.incoming?.bereich || item.incoming?.kategorie || 'Sonstiges').split(',').map((b, bIdx) => (
+                          <span key={bIdx} className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getBereichBadge(b.trim())}`}>
+                            {b.trim()}
+                          </span>
+                        ))}
+                        {(item.incoming?.cluster || 'Allgemein').split(',').map((c, cIdx) => (
+                          <span key={cIdx} className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getClusterBadge(c.trim())}`}>
+                            {c.trim()}
+                          </span>
+                        ))}
+                      </div>
+
                       <p className="text-xs font-medium leading-relaxed text-zinc-900">
                         {item.incoming?.vorschlag || ''}
                       </p>
@@ -289,6 +342,21 @@ export default function DeduplicationReview({
                           Page {item.existing?.seitennummer || 'N/A'}
                         </span>
                       </div>
+
+                      {/* Domain & Cluster Badges */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(item.existing?.bereich || item.existing?.kategorie || 'Sonstiges').split(',').map((b, bIdx) => (
+                          <span key={bIdx} className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getBereichBadge(b.trim())}`}>
+                            {b.trim()}
+                          </span>
+                        ))}
+                        {(item.existing?.cluster || 'Allgemein').split(',').map((c, cIdx) => (
+                          <span key={cIdx} className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getClusterBadge(c.trim())}`}>
+                            {c.trim()}
+                          </span>
+                        ))}
+                      </div>
+
                       <p className="text-xs font-medium leading-relaxed text-zinc-600">
                         {item.existing?.vorschlag || ''}
                       </p>

@@ -51,10 +51,17 @@ export async function extractProposals(text: string, sourceName: string): Promis
   
   const proposals: ReformProposal[] = (data.proposals || []).map((p: any, index: number) => ({
     id: `prop-${Date.now()}-${index}`,
+    vorschlag: p.goal || p.vorschlag || '',
+    verbatim: p.quotation || p.verbatim || '',
+    quelldokument: sourceName,
+    seitennummer: String(p.pageNumber || p.seitennummer || '1'),
+    bereich: "Sonstiges",
+    cluster: "Allgemein",
+    verarbeitungsdatum: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
     quotation: p.quotation,
     goal: p.goal,
     responsibleEntity: p.responsibleEntity,
-    category: "Uncategorized",
+    category: "Sonstiges",
     status: "Unknown",
     sourceDocument: sourceName,
     pageNumber: p.pageNumber,

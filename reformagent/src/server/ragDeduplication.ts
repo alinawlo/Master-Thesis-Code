@@ -214,7 +214,7 @@ export function syncProcessedHashesWithDisk(
 export function aggregateTags(existingTagStr?: string, incomingTagStr?: string, defaultTag: string = 'Sonstiges'): string {
   const parseTags = (str?: string) => 
     (str || '')
-      .split(/[,;/]+/)
+      .split(/[,;]+/)
       .map(t => t.trim())
       .filter(t => Boolean(t) && t.toLowerCase() !== defaultTag.toLowerCase());
 
@@ -230,9 +230,13 @@ export function loadExistingProposals(csvsDir: string): ExistingProposal[] {
   const proposals: ExistingProposal[] = [];
   if (!fs.existsSync(csvsDir)) return proposals;
 
-  const files = fs.readdirSync(csvsDir);
-  for (const file of files) {
-    if (file.startsWith('.') || path.extname(file).toLowerCase() !== '.csv') continue;
+  // If reforms_master.csv exists, it is the authoritative master database
+  const masterPath = path.join(csvsDir, 'reforms_master.csv');
+  const targetFiles = fs.existsSync(masterPath) 
+    ? ['reforms_master.csv'] 
+    : fs.readdirSync(csvsDir).filter(f => !f.startsWith('.') && path.extname(f).toLowerCase() === '.csv' && !f.endsWith('.bak'));
+
+  for (const file of targetFiles) {
     const filePath = path.join(csvsDir, file);
     const content = fs.readFileSync(filePath, 'utf8');
     const rows = parseCsvRows(content);
@@ -247,6 +251,7 @@ export function loadExistingProposals(csvsDir: string): ExistingProposal[] {
           verbatim: (row[1] || '').trim(),
           quelldokument: (row[2] || '').trim(),
           seitennummer: (row[3] || '').trim(),
+          bereich: (row[4] || 'Sonstiges').trim(),
           kategorie: (row[4] || 'Sonstiges').trim(),
           cluster: hasCluster ? (row[5] || 'Allgemein').trim() : 'Allgemein',
           verarbeitungsdatum: hasCluster ? (row[6] || '').trim() : (row[5] || '').trim(),
@@ -259,21 +264,173 @@ export function loadExistingProposals(csvsDir: string): ExistingProposal[] {
   return proposals;
 }
 
+export function deduplicateIntraDocument(proposals: Proposal[]): Proposal[] {
+  if (!proposals || proposals.length <= 1) return proposals;
+
+  const result: Proposal[] = [];
+  const seenVerbatims = new Map<string, Proposal>();
+
+  for (const p of proposals) {
+    const normVerbatim = (p.verbatim || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!normVerbatim) {
+      result.push(p);
+      continue;
+    }
+
+    if (seenVerbatims.has(normVerbatim)) {
+      // Intra-document duplicate found (e.g. from chunk boundary overlap or multi-category split)
+      const existing = seenVerbatims.get(normVerbatim)!;
+      // 1. Combine category / bereich
+      const combinedCat = aggregateTags(existing.kategorie || existing.bereich, p.kategorie || p.bereich, 'Sonstiges');
+      existing.kategorie = combinedCat;
+      existing.bereich = combinedCat;
+      // 2. Combine cluster
+      existing.cluster = aggregateTags(existing.cluster, p.cluster, 'Allgemein');
+      // 3. Keep real page number if one has "nicht angegeben"
+      if ((!existing.seitennummer || existing.seitennummer.toLowerCase().includes('nicht')) && p.seitennummer && !p.seitennummer.toLowerCase().includes('nicht')) {
+        existing.seitennummer = p.seitennummer;
+      }
+      // 4. Prefer longer / more informative vorschlag text
+      if ((p.vorschlag || '').length > (existing.vorschlag || '').length) {
+        existing.vorschlag = p.vorschlag;
+      }
+    } else {
+      seenVerbatims.set(normVerbatim, p);
+      result.push(p);
+    }
+  }
+
+  return result;
+}
+
+function normalizeClusterStem(word: string): string {
+  const w = word.toLowerCase().trim();
+  for (const suffix of ['ien', 'ium', 'ung', 'en', 'e', 'er']) {
+    if (w.endsWith(suffix) && w.length > suffix.length + 3) {
+      return w.slice(0, -suffix.length);
+    }
+  }
+  return w;
+}
+
+export function areClustersCompatible(
+  c1?: string, 
+  c2?: string, 
+  domainIdentical: boolean = true
+): boolean {
+  const parseClusters = (str?: string) => {
+    const wildcards = ['allgemein', 'tbd', 'unknown', 'sonstiges', ''];
+    return (str || '')
+      .toLowerCase()
+      .split(/[,;]+/)
+      .map(s => s.trim())
+      .filter(s => Boolean(s) && !wildcards.includes(s));
+  };
+
+  const c1List = parseClusters(c1);
+  const c2List = parseClusters(c2);
+  
+  // If either side is unclassified / wildcard, allow candidate presentation
+  if (c1List.length === 0 || c2List.length === 0) {
+    return true;
+  }
+
+  // 1. Direct Cluster Overlap Check: At least one identical cluster label
+  const hasDirectOverlap = c1List.some(x => c2List.includes(x));
+  if (hasDirectOverlap) {
+    return true;
+  }
+
+  // 2. Morphological Stem Match (e.g. "Ministerien" <-> "Digitalministerium")
+  // Both share the stem "minister"
+  for (const x of c1List) {
+    const sx = normalizeClusterStem(x);
+    for (const y of c2List) {
+      const sy = normalizeClusterStem(y);
+      if (sx === sy || (sx.length >= 4 && sy.length >= 4 && (sx.includes(sy) || sy.includes(sx)))) {
+        return true;
+      }
+    }
+  }
+
+  // 3. Contextual Synonym Check (e.g. "Zusammenarbeit" <-> "übergreifendes Arbeiten")
+  // Authorized IF AND ONLY IF domains are identical (Contextual Synonymy Invariant)
+  if (domainIdentical) {
+    for (const x of c1List) {
+      for (const y of c2List) {
+        if (x.includes(y) || y.includes(x)) return true;
+      }
+    }
+  }
+
+  // If clusters are completely disjoint and have no shared stem/context, strictly block
+  return false;
+}
+
+export function isTaxonomyCompatible(
+  inc: { bereich?: string; cluster?: string; kategorie?: string },
+  base: { bereich?: string; cluster?: string; kategorie?: string }
+): boolean {
+  const parseDomains = (str?: string) => {
+    const wildcards = ['sonstiges', 'allgemein', 'tbd', 'unknown', ''];
+    return (str || '')
+      .toLowerCase()
+      .split(/[,;]+/)
+      .map(s => s.trim())
+      .filter(s => Boolean(s) && !wildcards.includes(s));
+  };
+
+  const incB = parseDomains(inc.bereich || inc.kategorie);
+  const baseB = parseDomains(base.bereich || base.kategorie);
+
+  // If either side is missing or unclassified, do not block solely on domain
+  if (incB.length === 0 || baseB.length === 0) {
+    return true;
+  }
+
+  // Domain Overlap (Necessary Condition): Must share at least one administrative macro-domain
+  const hasDomainOverlap = incB.some(b => baseB.includes(b));
+  if (!hasDomainOverlap) return false;
+
+  // Check if domains are identical for the Contextual Synonymy Invariant
+  const incSet = new Set(incB);
+  const baseSet = new Set(baseB);
+  const domainIdentical = incSet.size === baseSet.size && Array.from(incSet).every(x => baseSet.has(x));
+
+  // Verify functional cluster compatibility
+  return areClustersCompatible(inc.cluster, base.cluster, domainIdentical);
+}
+
+export function evaluateDualSignalMatch(
+  simVorschlag: number,
+  simVerbatim: number,
+  lowerThreshold = 0.75,
+  verbatimFloor = 0.60
+): { isMatch: boolean; effectiveSim: number } {
+  // If verbatim quote itself matches strongly (>= tau), it's a solid textual duplicate
+  if (simVerbatim >= lowerThreshold) {
+    return { isMatch: true, effectiveSim: simVerbatim };
+  }
+  // High confidence proposal match: accepts authentic phrasing variance if verbatim >= 0.50
+  if (simVorschlag >= 0.80 && simVerbatim >= 0.50) {
+    return { isMatch: true, effectiveSim: Math.max(simVorschlag, simVerbatim) };
+  }
+  // Standard boundary match: requires verbatim consistency floor >= verbatimFloor (default 0.60)
+  if (simVorschlag >= lowerThreshold && simVerbatim >= verbatimFloor) {
+    return { isMatch: true, effectiveSim: Math.max(simVorschlag, simVerbatim) };
+  }
+  return { isMatch: false, effectiveSim: Math.max(simVorschlag, simVerbatim) };
+}
+
 export async function checkDuplicates(
   incomingProposals: Proposal[],
   csvsDir: string,
-  thresholdParam: number | { lowerThreshold?: number; upperThreshold?: number } = 0.78
+  threshold: number = 0.75
 ): Promise<CheckDuplicatesResult> {
-  let lowerThreshold = 0.75;
-  let upperThreshold = 0.88;
+  const matchThreshold = typeof threshold === 'number' ? threshold : 0.75;
 
-  if (typeof thresholdParam === 'number') {
-    lowerThreshold = thresholdParam;
-    upperThreshold = Math.max(0.88, thresholdParam);
-  } else if (thresholdParam && typeof thresholdParam === 'object') {
-    lowerThreshold = thresholdParam.lowerThreshold ?? 0.75;
-    upperThreshold = thresholdParam.upperThreshold ?? 0.88;
-  }
+  // 0. Perform intra-document deduplication pass across incoming proposals first
+  const cleanIncoming = deduplicateIntraDocument(incomingProposals);
 
   const existingProposals = loadExistingProposals(csvsDir);
   const cache = loadEmbeddingsCache(csvsDir);
@@ -314,20 +471,41 @@ export async function checkDuplicates(
   const reviewDuplicates: DuplicateMatch[] = [];
   const unique: Proposal[] = [];
 
-  // 2. Embed each incoming proposal and compare with existing proposals (Dual-Signal: max(simVorschlag, simVerbatim))
-  for (const incoming of incomingProposals) {
+  // 2. Candidate collection with Rule 2 (Taxonomy Gating) and Rule 3 (Verbatim Consistency Floor)
+  interface MatchCandidate {
+    incomingIdx: number;
+    existingIdx: number;
+    sim: number;
+    simVorschlag: number;
+    simVerbatim: number;
+    incoming: Proposal;
+    existing: ExistingProposal;
+  }
+
+  const candidatePool: MatchCandidate[] = [];
+
+  for (let incIdx = 0; incIdx < cleanIncoming.length; incIdx++) {
+    const incoming = cleanIncoming[incIdx];
     const incomingVorschlagEmb = incoming.vorschlag ? await getCachedEmbedding(incoming.vorschlag) : null;
     const incomingVerbatimEmb = incoming.verbatim ? await getCachedEmbedding(incoming.verbatim) : null;
 
     if (!incomingVorschlagEmb && !incomingVerbatimEmb) {
-      unique.push(incoming);
       continue;
     }
 
-    let maxSim = -1;
-    let bestMatch: ExistingProposal | null = null;
+    for (let exIdx = 0; exIdx < existingProposals.length; exIdx++) {
+      const existing = existingProposals[exIdx];
 
-    for (const existing of existingProposals) {
+      // Avoid self-match if same proposal
+      if (existing.quelldokument && incoming.quelldokument && existing.quelldokument === incoming.quelldokument && existing.seitennummer === incoming.seitennummer && existing.vorschlag === incoming.vorschlag) {
+        continue;
+      }
+
+      // Rule 2: Taxonomy / Cluster Gating
+      if (!isTaxonomyCompatible(incoming, existing)) {
+        continue;
+      }
+
       let simVorschlag = 0;
       let simVerbatim = 0;
 
@@ -347,38 +525,51 @@ export async function checkDuplicates(
         }
       }
 
-      // Dual-signal: match is high if either the synthesized reform statement OR the verbatim quote matches
-      const combinedSim = Math.max(simVorschlag, simVerbatim);
-
-      if (combinedSim > maxSim) {
-        maxSim = combinedSim;
-        bestMatch = existing;
+      // Rule 3: Verbatim Consistency Floor
+      const matchEval = evaluateDualSignalMatch(simVorschlag, simVerbatim, matchThreshold, 0.65);
+      if (matchEval.isMatch) {
+        candidatePool.push({
+          incomingIdx: incIdx,
+          existingIdx: exIdx,
+          sim: matchEval.effectiveSim,
+          simVorschlag,
+          simVerbatim,
+          incoming,
+          existing
+        });
       }
     }
+  }
 
-    const roundedSim = Math.round(maxSim * 100) / 100;
+  // Rule 1: Strict 1-to-1 Document Constraint (Global Argmax Bipartite Matching)
+  candidatePool.sort((a, b) => b.sim - a.sim);
 
-    if (maxSim >= lowerThreshold && bestMatch) {
+  const assignedIncoming = new Set<number>();
+  const assignedExisting = new Set<number>();
+
+  for (const candidate of candidatePool) {
+    if (!assignedIncoming.has(candidate.incomingIdx) && !assignedExisting.has(candidate.existingIdx)) {
+      assignedIncoming.add(candidate.incomingIdx);
+      assignedExisting.add(candidate.existingIdx);
+
+      const roundedSim = Math.round(candidate.sim * 100) / 100;
       const matchObj: DuplicateMatch = {
-        incoming,
-        existing: bestMatch,
+        incoming: candidate.incoming,
+        existing: candidate.existing,
         similarity: roundedSim,
-        existingFile: bestMatch.file,
-        existingRowIndex: bestMatch.rowIndex
+        existingFile: candidate.existing.file,
+        existingRowIndex: candidate.existing.rowIndex
       };
 
       duplicates.push(matchObj);
+      reviewDuplicates.push(matchObj);
+    }
+  }
 
-      if (maxSim >= upperThreshold) {
-        // High confidence (Zone 1: Auto-Merge)
-        autoMergeDuplicates.push(matchObj);
-      } else {
-        // Moderate confidence (Zone 2: Human-in-the-Loop Review Modal)
-        reviewDuplicates.push(matchObj);
-      }
-    } else {
-      // Zone 3: Distinct
-      unique.push(incoming);
+  // Any incoming proposal not assigned is unique/standalone
+  for (let i = 0; i < cleanIncoming.length; i++) {
+    if (!assignedIncoming.has(i)) {
+      unique.push(cleanIncoming[i]);
     }
   }
 
@@ -389,51 +580,75 @@ export async function checkDuplicates(
   return { duplicates, autoMergeDuplicates, reviewDuplicates, unique };
 }
 
+function appendNumberedValue(existingStr: string, incomingStr: string): string {
+  if (!incomingStr) return existingStr;
+  const cleanIncoming = incomingStr.trim().replace(/^(?:\d+\)\s*)+/, '');
+  if (!cleanIncoming) return existingStr;
+
+  const trimmed = existingStr.trim();
+  const hasMarker1 = /(?:^|\s)1\)\s+/.test(trimmed);
+  const hasMarker2 = /(?:^|\s)2\)\s+/.test(trimmed);
+
+  let existingParts: string[];
+  if (hasMarker1 && hasMarker2) {
+    existingParts = trimmed
+      .split(/(?:^|\s)(?=\d+\)\s+)/g)
+      .map(p => p.trim().replace(/^(?:\d+\)\s*)+/, ''))
+      .filter(Boolean);
+  } else {
+    existingParts = [trimmed.replace(/^(?:\d+\)\s*)+/, '')].filter(Boolean);
+  }
+
+  const allParts = [...existingParts, cleanIncoming];
+  return allParts.map((part, idx) => `${idx + 1}) ${part}`).join(' ');
+}
+
 export function mergeProposalRow(
   existingRow: string[],
-  incoming: { vorschlag?: string; verbatim: string; quelldokument: string; seitennummer: string; kategorie?: string; cluster?: string; verarbeitungsdatum: string }
+  incoming: { vorschlag?: string; verbatim: string; quelldokument: string; seitennummer: string; bereich?: string; kategorie?: string; cluster?: string; verarbeitungsdatum: string }
 ): string[] {
   const currentVorschlag = existingRow[0] || '';
   const currentVerbatim = existingRow[1] || '';
   const currentSource = existingRow[2] || '';
   const currentPage = existingRow[3] || '';
-  const existingKategorie = existingRow[4] || 'Sonstiges';
+  const existingBereich = existingRow[4] || 'Sonstiges';
   const existingCluster = existingRow.length >= 7 ? (existingRow[5] || 'Allgemein') : 'Allgemein';
   const currentDate = existingRow.length >= 7 ? (existingRow[6] || '') : (existingRow[5] || '');
 
-  // Aggregate categories and clusters so merged proposals belong to all respective domains
-  const kategorie = aggregateTags(existingKategorie, incoming.kategorie, 'Sonstiges');
+  // Aggregate bereiche and clusters so merged proposals belong to all respective domains
+  const incomingBereich = incoming.bereich || incoming.kategorie;
+  const bereich = aggregateTags(existingBereich, incomingBereich, 'Sonstiges');
   const cluster = aggregateTags(existingCluster, incoming.cluster, 'Allgemein');
 
-  const matches = currentVerbatim.match(/\b\d+\)/g);
-  const nextNum = matches ? matches.length + 1 : 2;
-
-  let newVorschlag = '';
-  let newVerbatim = '';
-  let newSource = '';
-  let newPage = '';
-  let newDate = '';
-
-  if (!matches) {
-    newVorschlag = incoming.vorschlag ? `1) ${currentVorschlag} 2) ${incoming.vorschlag}` : currentVorschlag;
-    newVerbatim = `1) ${currentVerbatim} 2) ${incoming.verbatim}`;
-    newSource = `1) ${currentSource} 2) ${incoming.quelldokument}`;
-    newPage = `1) ${currentPage} 2) ${incoming.seitennummer}`;
-    newDate = `1) ${currentDate} 2) ${incoming.verarbeitungsdatum}`;
-  } else {
-    newVorschlag = incoming.vorschlag ? `${currentVorschlag} ${nextNum}) ${incoming.vorschlag}` : currentVorschlag;
-    newVerbatim = `${currentVerbatim} ${nextNum}) ${incoming.verbatim}`;
-    newSource = `${currentSource} ${nextNum}) ${incoming.quelldokument}`;
-    newPage = `${currentPage} ${nextNum}) ${incoming.seitennummer}`;
-    newDate = `${currentDate} ${nextNum}) ${incoming.verarbeitungsdatum}`;
+  // Exact verbatim duplicate guard: if incoming verbatim already exists in currentVerbatim, do not append redundant version
+  const normIncomingVerb = (incoming.verbatim || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const normCurrentVerb = currentVerbatim.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (normIncomingVerb && normCurrentVerb.includes(normIncomingVerb)) {
+    return [
+      currentVorschlag,
+      currentVerbatim,
+      currentSource,
+      currentPage.toLowerCase().includes('nicht') && incoming.seitennummer && !incoming.seitennummer.toLowerCase().includes('nicht') ? incoming.seitennummer : currentPage,
+      bereich,
+      cluster,
+      currentDate
+    ];
   }
+
+  const newVorschlag = incoming.vorschlag
+    ? appendNumberedValue(currentVorschlag, incoming.vorschlag)
+    : currentVorschlag;
+  const newVerbatim = appendNumberedValue(currentVerbatim, incoming.verbatim);
+  const newSource = appendNumberedValue(currentSource, incoming.quelldokument);
+  const newPage = appendNumberedValue(currentPage, incoming.seitennummer);
+  const newDate = appendNumberedValue(currentDate, incoming.verarbeitungsdatum);
 
   return [
     newVorschlag,
     newVerbatim,
     newSource,
     newPage,
-    kategorie,
+    bereich,
     cluster,
     newDate
   ];

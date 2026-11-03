@@ -3,7 +3,8 @@ export interface Proposal {
   verbatim: string;
   quelldokument: string;
   seitennummer: string;
-  kategorie: string;
+  bereich: string;
+  kategorie?: string;
   cluster?: string;
   verarbeitungsdatum: string;
 }
@@ -23,8 +24,8 @@ export interface DuplicateMatch {
 
 export interface CheckDuplicatesResult {
   duplicates: DuplicateMatch[];
-  autoMergeDuplicates: DuplicateMatch[];
-  reviewDuplicates: DuplicateMatch[];
+  autoMergeDuplicates?: DuplicateMatch[];
+  reviewDuplicates?: DuplicateMatch[];
   unique: Proposal[];
 }
 

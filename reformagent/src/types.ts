@@ -2,17 +2,29 @@ export type ReformStatus = 'Planned' | 'In Progress' | 'Completed' | 'Unknown';
 
 export interface ReformProposal {
   id: string;
-  quotation: string;
-  goal: string;
-  responsibleEntity: string;
-  category: string;
-  status: ReformStatus;
+  // Canonical CSV properties (matching Reformvorschlaege_JSA.csv)
+  vorschlag: string;
+  verbatim: string;
+  quelldokument: string;
+  seitennummer: string;
+  bereich: string;
+  cluster?: string;
+  verarbeitungsdatum: string;
+
+  // Backward-compatible aliases for legacy prototype code
+  goal?: string;
+  quotation?: string;
+  sourceDocument?: string;
+  pageNumber?: string;
+  category?: string;
+  extractedAt?: string;
+  responsibleEntity?: string;
+  status?: ReformStatus;
   progressScore?: number;
   statusEvidence?: string;
-  sourceDocument: string;
-  pageNumber: string;
-  confidence: number;
-  extractedAt: string;
+  confidence?: number;
+  isAutoMerged?: boolean;
+  reviewStatus?: 'auto_merged' | 'reviewed' | 'standalone';
 }
 
 export interface ExtractionResult {

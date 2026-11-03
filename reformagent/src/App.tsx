@@ -47,7 +47,7 @@ export default function App() {
       {/* Main Content */}
       <main className="flex-1 overflow-hidden relative">
         <ScrollArea className="h-full">
-          <div className="p-8 max-w-7xl mx-auto">
+          <div className="p-3 sm:p-5 lg:p-6 xl:p-8 w-full max-w-[99vw] 2xl:max-w-none mx-auto">
             <ReformExplorer 
               documents={documents} 
               refreshTrigger={refreshTrigger}

@@ -107,13 +107,13 @@ export default function Pipeline({ localFileName, onComplete, onCancel, onDocume
 
   // Helper to generate a CSV blob strictly containing the chosen proposals
   const generateProposalsCsv = (proposals: Proposal[]): Blob => {
-    const header = ['Vorschlag', 'Exaktes Verbatim', 'Quelldokument', 'Seitennummer', 'Kategorie', 'Cluster', 'Verarbeitungsdatum'];
+    const header = ['Vorschlag', 'Exaktes Verbatim', 'Quelldokument', 'Seitennummer', 'Bereich', 'Cluster', 'Verarbeitungsdatum'];
     const rows = proposals.map(p => [
       p.vorschlag || '',
       p.verbatim || '',
       p.quelldokument || '',
       p.seitennummer || '',
-      p.kategorie || 'Sonstiges',
+      p.bereich || p.kategorie || 'Sonstiges',
       p.cluster || 'Allgemein',
       p.verarbeitungsdatum || new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })
     ].map(val => {
@@ -130,7 +130,6 @@ export default function Pipeline({ localFileName, onComplete, onCancel, onDocume
   // RAG Deduplication States
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [pendingDuplicates, setPendingDuplicates] = useState<DuplicateMatch[]>([]);
-  const [pendingAutoMerge, setPendingAutoMerge] = useState<DuplicateMatch[]>([]);
   const [pendingUnique, setPendingUnique] = useState<Proposal[]>([]);
   const [rawCsvText, setRawCsvText] = useState('');
 
@@ -177,14 +176,7 @@ export default function Pipeline({ localFileName, onComplete, onCancel, onDocume
         incoming: d.match.incoming
       }));
 
-    // 2. High-confidence auto-merges (Zone 1: >= 0.88)
-    const autoMerges = pendingAutoMerge.map(d => ({
-      existingFile: 'reforms_master.csv',
-      existingRowIndex: d.existingRowIndex,
-      incoming: d.incoming
-    }));
-
-    const allMerges = [...autoMerges, ...userMerges];
+    const allMerges = [...userMerges];
       
     // Proposals explicitly marked as 'keep' (to be added as new separate rows)
     const keptAsNew = decisions
@@ -192,10 +184,9 @@ export default function Pipeline({ localFileName, onComplete, onCancel, onDocume
       .map(d => d.match.incoming);
 
     // Proposals marked as 'merge' (merged with existing entries)
-    const mergedProposals = [
-      ...pendingAutoMerge.map(d => d.incoming),
-      ...decisions.filter(d => d.action === 'merge').map(d => d.match.incoming)
-    ];
+    const mergedProposals = decisions
+      .filter(d => d.action === 'merge')
+      .map(d => d.match.incoming);
       
     const allNewProposals = [...pendingUnique, ...keptAsNew];
     // All proposals picked by the user (unique + kept as new row + merged with existing)
@@ -205,7 +196,7 @@ export default function Pipeline({ localFileName, onComplete, onCancel, onDocume
     const chosenCsvBlob = generateProposalsCsv(allPickedProposals);
     setCsvBlob(chosenCsvBlob);
     
-    addLog(`Saving ${allMerges.length} merged proposal(s) (${autoMerges.length} auto-merged, ${userMerges.length} manual) and ${allNewProposals.length} new proposal(s) to master database...`);
+    addLog(`Saving ${allMerges.length} merged proposal(s) and ${allNewProposals.length} new proposal(s) to master database...`);
     
     const currentDocName = localFileName || (selectedFile ? selectedFile.name : fileName);
     try {
@@ -323,7 +314,7 @@ export default function Pipeline({ localFileName, onComplete, onCancel, onDocume
             quelldokument = `${currentDocName} (${rawSource})`;
           }
 
-          const kategorie = (row[4] || 'Sonstiges').trim();
+          const bereich = (row[4] || 'Sonstiges').trim();
           const cluster = row.length >= 7 ? (row[5] || 'Allgemein').trim() : 'Allgemein';
           const verarbeitungsdatum = (row.length >= 7 ? (row[6] || '') : (row[5] || '') || new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })).trim();
 
@@ -332,7 +323,8 @@ export default function Pipeline({ localFileName, onComplete, onCancel, onDocume
             verbatim: (row[1] || '').trim(),
             quelldokument,
             seitennummer: (row[3] || '').trim(),
-            kategorie,
+            bereich,
+            kategorie: bereich,
             cluster,
             verarbeitungsdatum
           });
@@ -377,7 +369,6 @@ export default function Pipeline({ localFileName, onComplete, onCancel, onDocume
         if (duplicates.length > 0) {
           addLog(`RAG Analysis: Found ${duplicates.length} duplicate candidate(s) (≥ 0.75) and ${unique.length} unique proposal(s). Opening review modal...`);
           setPendingDuplicates(duplicates);
-          setPendingAutoMerge([]);
           setPendingUnique(unique);
           setIsProcessing(false);
           setIsReviewModalOpen(true);

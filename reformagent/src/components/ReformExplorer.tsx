@@ -18,6 +18,7 @@ import {
   Trash2,
   Pencil,
   GitMerge,
+  Split,
   X,
   ExternalLink,
   Square,
@@ -75,17 +76,8 @@ interface TooltipProps {
 function Tooltip({ content, children }: TooltipProps) {
   const [visible, setVisible] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
 
   const handleMouseEnter = () => {
-    if (contentRef.current) {
-      const el = (contentRef.current.firstElementChild as HTMLElement) || contentRef.current;
-      // Only show tooltip if text is actually cropped / overflowing
-      const isCropped = el.scrollWidth > el.clientWidth;
-      if (!isCropped) {
-        return;
-      }
-    }
     setVisible(true);
   };
 
@@ -113,11 +105,11 @@ function Tooltip({ content, children }: TooltipProps) {
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
-      <div ref={contentRef} className="max-w-full">
+      <div className="max-w-full">
         {children}
       </div>
       {visible && (
-        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 bg-white text-zinc-900 border border-zinc-200 shadow-xl text-xs font-semibold rounded-lg p-2.5 z-50 whitespace-normal break-all w-72 max-w-xs text-center animate-in fade-in slide-in-from-bottom-1 duration-150 pointer-events-none">
+        <div className="absolute bottom-full left-0 mb-2 bg-zinc-950 text-white border border-zinc-700 shadow-2xl text-xs font-medium rounded-lg p-2.5 z-[9999] whitespace-normal break-words w-fit max-w-[90vw] text-left animate-in fade-in slide-in-from-bottom-1 duration-150 pointer-events-none">
           {content}
         </div>
       )}
@@ -140,7 +132,7 @@ const CLUSTER_COLORS = [
   'bg-stone-200 text-stone-800 border-stone-300',
 ];
 
-const TAXONOMY_CATEGORIES = [
+const TAXONOMY_BEREICHE = [
   "IT-Infrastruktur",
   "Organisation",
   "Strategie",
@@ -151,6 +143,7 @@ const TAXONOMY_CATEGORIES = [
   "Governance",
   "Sonstiges"
 ];
+const TAXONOMY_CATEGORIES = TAXONOMY_BEREICHE;
 
 const COMMON_CLUSTERS = [
   "Open Source",
@@ -178,37 +171,38 @@ function getClusterBadge(cluster: string) {
   return CLUSTER_COLORS[hash % CLUSTER_COLORS.length];
 }
 
-function getCategoryBadge(category: string) {
-  const cat = (category || '').toLowerCase();
-  if (cat.includes('governance')) {
+function getBereichBadge(bereich: string) {
+  const b = (bereich || '').toLowerCase();
+  if (b.includes('governance')) {
     return 'bg-purple-100 text-purple-900 border-purple-200';
   }
-  if (cat.includes('infra') || cat.includes('it-') || cat.includes('digital')) {
+  if (b.includes('infra') || b.includes('it-') || b.includes('digital')) {
     return 'bg-sky-100 text-sky-800 border-sky-200';
   }
-  if (cat.includes('bürokratie') || cat.includes('abbau') || cat.includes('prozess') || cat.includes('leistung')) {
+  if (b.includes('bürokratie') || b.includes('abbau') || b.includes('prozess') || b.includes('leistung')) {
     return 'bg-emerald-100 text-emerald-800 border-emerald-200';
   }
-  if (cat.includes('finanz') || cat.includes('steuer') || cat.includes('budget') || cat.includes('haushalt')) {
+  if (b.includes('finanz') || b.includes('steuer') || b.includes('budget') || b.includes('haushalt')) {
     return 'bg-amber-100 text-amber-900 border-amber-200';
   }
-  if (cat.includes('recht') || cat.includes('gesetz') || cat.includes('regul')) {
+  if (b.includes('recht') || b.includes('gesetz') || b.includes('regul')) {
     return 'bg-rose-100 text-rose-800 border-rose-200';
   }
-  if (cat.includes('personal') || cat.includes('mitarbeiter') || cat.includes('hr') || cat.includes('fortbildung')) {
+  if (b.includes('personal') || b.includes('mitarbeiter') || b.includes('hr') || b.includes('fortbildung')) {
     return 'bg-teal-100 text-teal-800 border-teal-200';
   }
-  if (cat.includes('strategie') || cat.includes('vision') || cat.includes('planung')) {
+  if (b.includes('strategie') || b.includes('vision') || b.includes('planung')) {
     return 'bg-indigo-100 text-indigo-800 border-indigo-200';
   }
-  if (cat.includes('organisation') || cat.includes('struktur')) {
+  if (b.includes('organisation') || b.includes('struktur')) {
     return 'bg-blue-100 text-blue-800 border-blue-200';
   }
-  if (cat.includes('föderalismus') || cat.includes('bund') || cat.includes('länder') || cat.includes('foederal')) {
+  if (b.includes('föderalismus') || b.includes('bund') || b.includes('länder') || b.includes('foederal')) {
     return 'bg-orange-100 text-orange-800 border-orange-200';
   }
   return 'bg-slate-100 text-slate-700 border-slate-200';
 }
+const getCategoryBadge = getBereichBadge;
 
 function DocumentRevealButton({
   theme,
@@ -271,7 +265,14 @@ function renderNumberedItems(
   gapClass: string = "gap-1.5"
 ) {
   if (!text) return "N/A";
-  const parts = text.split(/(?=\b\d+\)\s*)/g).filter(p => p.trim());
+  const trimmed = text.trim();
+  const hasMarker1 = /(?:^|\s)1\)\s+/.test(trimmed);
+  const hasMarker2 = /(?:^|\s)2\)\s+/.test(trimmed);
+  if (!hasMarker1 || !hasMarker2) {
+    return renderItem(text, false);
+  }
+
+  const parts = trimmed.split(/(?:^|\s)(?=\d+\)\s+)/g).map(p => p.trim()).filter(Boolean);
   if (parts.length <= 1) {
     return renderItem(text, false);
   }
@@ -300,49 +301,97 @@ function renderNumberedText(text: string, isItalicText: boolean = false) {
   ), "gap-1.5 leading-relaxed");
 }
 
+function renderCompactPillText(text: string) {
+  const hyphenIndex = text.indexOf('-');
+  if (text.length > 18 && hyphenIndex > 0 && hyphenIndex < text.length - 1) {
+    return (
+      <>
+        {text.slice(0, hyphenIndex + 1)}
+        <br />
+        {text.slice(hyphenIndex + 1)}
+      </>
+    );
+  }
+
+  const words = text.trim().split(/\s+/);
+  if (words.length < 2 || text.length <= 18) return text;
+
+  const splitIndex = Math.ceil(words.length / 2);
+  return (
+    <>
+      {words.slice(0, splitIndex).join(' ')}
+      <br />
+      {words.slice(splitIndex).join(' ')}
+    </>
+  );
+}
+
 function renderSingleSource(srcText: string) {
   const match = srcText.match(/^(.*?)\s*\((https?:\/\/[^\s)]+|www\.[^\s)]+|[^\s)]+\.[a-zA-Z]{2,})\)$/);
   if (match) {
     const [_, name, url] = match;
     const href = url.startsWith('http') ? url : `https://${url}`;
     return (
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <div className="flex flex-col gap-0.5 text-xs">
         <Tooltip content={name}>
-          <span className="font-semibold max-w-[220px] truncate block text-zinc-900 pr-1 cursor-default">
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold max-w-[190px] truncate block text-zinc-900 cursor-pointer hover:text-indigo-600 transition-colors"
+          >
             {name}
-          </span>
+          </a>
         </Tooltip>
         <a 
           href={href} 
           target="_blank" 
           rel="noreferrer" 
-          className="text-[10px] text-zinc-500 hover:text-zinc-900 hover:underline break-all inline-flex items-center gap-0.5 font-medium"
+          className="text-[10px] text-zinc-500 hover:text-zinc-900 hover:underline break-all inline-flex items-center gap-0.5 font-medium max-w-[190px] truncate"
           title={url}
         >
-          <span>({url})</span>
+          <span className="truncate">({url})</span>
           <ExternalLink className="w-2.5 h-2.5 shrink-0 text-zinc-400" />
         </a>
       </div>
     );
   }
   const isUrl = srcText.includes('.') && (srcText.startsWith('http') || srcText.startsWith('www') || srcText.endsWith('.de') || srcText.endsWith('.org') || srcText.endsWith('.com'));
-  const href = srcText.startsWith('http') ? srcText : `https://${srcText}`;
+  const isPdf = /\.pdf$/i.test(srcText.trim());
+  const href = isPdf
+    ? `/api/view-pdf?fileName=${encodeURIComponent(srcText.trim())}`
+    : (srcText.startsWith('http') ? srcText : `https://${srcText}`);
   return (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+    <div className="flex flex-col gap-0.5 text-xs">
       <Tooltip content={srcText}>
-        <span className="font-semibold max-w-[220px] truncate block text-zinc-900 pr-1 cursor-default">
-          {srcText}
-        </span>
+        {isPdf || isUrl ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold max-w-[190px] truncate block text-zinc-900 cursor-pointer hover:text-indigo-600 transition-colors"
+          >
+            {srcText}
+          </a>
+        ) : (
+          <span
+            title={srcText}
+            className="font-semibold max-w-[190px] truncate block text-zinc-900"
+          >
+            {srcText}
+          </span>
+        )}
       </Tooltip>
-      {isUrl && (
+      {isUrl && !isPdf && (
         <a 
           href={href} 
           target="_blank" 
           rel="noreferrer" 
-          className="text-[10px] text-zinc-500 hover:text-zinc-900 hover:underline break-all inline-flex items-center gap-0.5 font-medium"
+          className="text-[10px] text-zinc-500 hover:text-zinc-900 hover:underline break-all inline-flex items-center gap-0.5 font-medium max-w-[190px] truncate"
           title={srcText}
         >
-          <ExternalLink className="w-3 h-3 ml-0.5 text-zinc-400" />
+          <span className="truncate">({href})</span>
+          <ExternalLink className="w-2.5 h-2.5 ml-0.5 text-zinc-400 shrink-0" />
         </a>
       )}
     </div>
@@ -368,14 +417,23 @@ interface ProcessedDocItem {
 
 interface ReformProposalItem {
   id: string;
-  text: string;
+  // Canonical CSV properties (matching Reformvorschlaege_JSA.csv)
+  vorschlag?: string;
   verbatim: string;
+  quelldokument?: string;
+  seitennummer?: string;
+  bereich: string;
+  cluster?: string;
+  verarbeitungsdatum?: string;
+  // Frontend & backward-compatible aliases
+  text: string;
   source: string;
   sourceUrl?: string;
   page: string;
   category: string;
-  cluster?: string;
   processedAt: string;
+  isAutoMerged?: boolean;
+  reviewStatus?: 'auto_merged' | 'reviewed' | 'standalone';
 }
 
 export default function ReformExplorer({ documents, onAddProposal, onStartLocalExtraction, refreshTrigger }: ReformExplorerProps) {
@@ -408,18 +466,21 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   // Filter States for Proposals Table
   const [selectedFileFilter, setSelectedFileFilter] = useState<string>('ALL');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('ALL');
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('ALL');
+  const [selectedBereichFilter, setSelectedBereichFilter] = useState<string>('ALL');
   const [selectedClusterFilter, setSelectedClusterFilter] = useState<string>('ALL');
   const [showMultipleProposalsOnly, setShowMultipleProposalsOnly] = useState(false);
+  const [showAutoMergedOnly, setShowAutoMergedOnly] = useState(false);
 
   // Proposal Batch Select State
   const [selectedProposalIds, setSelectedProposalIds] = useState<string[]>([]);
   const [isProposalSelectMode, setIsProposalSelectMode] = useState(false);
+  const [isManualMergeModalOpen, setIsManualMergeModalOpen] = useState(false);
+  const [isMergingProposals, setIsMergingProposals] = useState(false);
   
-  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [isBereichModalOpen, setIsBereichModalOpen] = useState(false);
   const [isDiscoveryModalOpen, setIsDiscoveryModalOpen] = useState(false);
   const [discoveredDocs, setDiscoveredDocs] = useState<any[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [selectedBereich, setSelectedBereich] = useState<string>('');
   const [isDownloading, setIsDownloading] = useState(false);
 
   // Proposal Edit & Version Picking State
@@ -433,8 +494,27 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     cluster: string;
     source: string;
     page: string;
-  }>({ text: '', verbatim: '', category: '', cluster: '', source: '', page: '' });
+    isMultiVersion: boolean;
+    versions: Array<{
+      id: number;
+      text: string;
+      verbatim: string;
+      source: string;
+      page: string;
+      selected: boolean;
+    }>;
+  }>({
+    text: '',
+    verbatim: '',
+    category: '',
+    cluster: '',
+    source: '',
+    page: '',
+    isMultiVersion: false,
+    versions: []
+  });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [isSplittingProposal, setIsSplittingProposal] = useState(false);
   const [mergedSimilarity, setMergedSimilarity] = useState<number | null>(null);
   const [isLoadingSimilarity, setIsLoadingSimilarity] = useState(false);
 
@@ -462,13 +542,27 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   const [inlineNewCluster, setInlineNewCluster] = useState('');
   const [showInlineAddCluster, setShowInlineAddCluster] = useState(false);
 
+  // Helper to extract all versions from a merged proposal (supports 2, 3, 4, ... N versions)
   // Helper to extract Version 1 and Version 2 from a merged proposal
-  const getMergedVersions = (proposal: ReformProposalItem | null) => {
+  const getMergedVersions = (proposal: ReformProposalItem | null): {
+    versions: Array<{
+      id: number;
+      text: string;
+      verbatim: string;
+      source: string;
+      page: string;
+      selected: boolean;
+    }>;
+  } | null => {
     if (!proposal) return null;
     const parseParts = (str: string) => {
       if (!str) return [];
-      const parts = str.split(/(?=\b\d+\)\s*)/g).map(p => p.trim()).filter(Boolean);
-      if (parts.length <= 1) return [str];
+      const trimmed = str.trim();
+      const hasMarker1 = /(?:^|\s)1\)\s+/.test(trimmed);
+      const hasMarker2 = /(?:^|\s)2\)\s+/.test(trimmed);
+      if (!hasMarker1 || !hasMarker2) return [trimmed];
+      const parts = trimmed.split(/(?:^|\s)(?=\d+\)\s+)/g).map(p => p.trim()).filter(Boolean);
+      if (parts.length <= 1) return [trimmed];
       return parts.map(p => p.replace(/^\d+\)\s*/, '').trim());
     };
 
@@ -477,48 +571,63 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     const sources = parseParts(proposal.source);
     const pages = parseParts(proposal.page);
 
-    const maxLen = Math.max(texts.length, verbatims.length, sources.length, pages.length);
-    if (maxLen <= 1) return null;
+    // It is only a multiple proposal if at least text, verbatim or source has multiple numbered items
+    if (texts.length <= 1 && verbatims.length <= 1 && sources.length <= 1) return null;
 
-    return {
-      version1: {
-        text: texts[0] || proposal.text,
-        verbatim: verbatims[0] || proposal.verbatim,
-        source: sources[0] || proposal.source,
-        page: pages[0] || proposal.page
-      },
-      version2: {
-        text: texts.length > 1 ? texts[1] : (verbatims.length > 1 ? verbatims[1] : proposal.text),
-        verbatim: verbatims[1] || verbatims[0] || proposal.verbatim,
-        source: sources[1] || sources[0] || proposal.source,
-        page: pages[1] || pages[0] || proposal.page
-      }
-    };
+    const count = Math.max(texts.length, verbatims.length, sources.length, pages.length);
+    const versions: Array<{
+      id: number;
+      text: string;
+      verbatim: string;
+      source: string;
+      page: string;
+      selected: boolean;
+    }> = [];
+
+    for (let i = 0; i < count; i++) {
+      versions.push({
+        id: i + 1,
+        text: texts[i] !== undefined ? texts[i] : (texts.length === 1 && i > 0 ? '' : (texts[0] || proposal.text)),
+        verbatim: verbatims[i] !== undefined ? verbatims[i] : (verbatims[0] || proposal.verbatim),
+        source: sources[i] !== undefined ? sources[i] : (sources[0] || proposal.source),
+        page: pages[i] !== undefined ? pages[i] : (pages[0] || proposal.page),
+        selected: true
+      });
+    }
+
+    return { versions };
   };
 
   const handleOpenEditModal = (proposal: ReformProposalItem) => {
     setEditingProposal(proposal);
+    const merged = getMergedVersions(proposal);
+    const versionsList = merged
+      ? merged.versions.map(v => ({ ...v, selected: true }))
+      : [{ id: 1, text: proposal.text, verbatim: proposal.verbatim, source: proposal.source, page: proposal.page, selected: true }];
+
     setEditFormData({
       text: proposal.text,
       verbatim: proposal.verbatim,
       category: proposal.category,
       cluster: proposal.cluster || 'Allgemein',
       source: proposal.source,
-      page: proposal.page
+      page: proposal.page,
+      isMultiVersion: Boolean(merged),
+      versions: versionsList
     });
     setMergedSimilarity(null);
 
-    const merged = getMergedVersions(proposal);
-    if (merged) {
+    if (merged && merged.versions.length >= 2) {
       setIsLoadingSimilarity(true);
+      const hasDistinctTexts = Boolean(merged.versions[0].text && merged.versions[1].text && merged.versions[0].text !== merged.versions[1].text);
       fetch('/api/calculate-similarity', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          text1: merged.version1.text,
-          text2: merged.version2.text,
-          verbatim1: merged.version1.verbatim,
-          verbatim2: merged.version2.verbatim
+          text1: hasDistinctTexts ? merged.versions[0].text : merged.versions[0].verbatim,
+          text2: hasDistinctTexts ? merged.versions[1].text : merged.versions[1].verbatim,
+          verbatim1: merged.versions[0].verbatim,
+          verbatim2: merged.versions[1].verbatim
         })
       })
         .then(res => res.json())
@@ -539,6 +648,54 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   const handleSaveEdit = async () => {
     if (!editingProposal) return;
     setIsSavingEdit(true);
+
+    let finalText = '';
+    let finalVerbatim = '';
+    let finalSource = '';
+    let finalPage = '';
+
+    if (editFormData.isMultiVersion && editFormData.versions.length > 0) {
+      // Filter versions selected by the user
+      const selected = editFormData.versions.filter(v => v.selected && v.text.trim());
+
+      if (selected.length === 0) {
+        toast.error("Please keep at least one proposal version, or switch to single proposal mode.");
+        setIsSavingEdit(false);
+        return;
+      }
+
+      if (selected.length === 1) {
+        // User adopted/selected 1 specific proposal statement
+        finalText = selected[0].text.trim();
+      } else {
+        // User kept 2 or more proposal statements
+        finalText = selected.map((v, i) => `${i + 1}) ${v.text.trim()}`).join(' ');
+      }
+
+      // Verbatim, Source Document, and Page: ALWAYS preserve all grouped proposals' evidence
+      const allActive = editFormData.versions.filter(v => v.verbatim.trim() || v.source.trim());
+      const evidenceList = allActive.length > 0 ? allActive : editFormData.versions;
+
+      if (evidenceList.length === 1) {
+        finalVerbatim = evidenceList[0].verbatim.trim();
+        finalSource = evidenceList[0].source.trim();
+        finalPage = evidenceList[0].page.trim();
+      } else {
+        finalVerbatim = evidenceList.map((v, i) => `${i + 1}) ${v.verbatim.trim()}`).join(' ');
+        finalSource = evidenceList.map((v, i) => `${i + 1}) ${v.source.trim()}`).join(' ');
+        finalPage = evidenceList.map((v, i) => `${i + 1}) ${v.page.trim()}`).join(' ');
+      }
+    } else {
+      finalText = editFormData.text.trim();
+      finalVerbatim = editFormData.verbatim.trim();
+      finalSource = editFormData.source.trim();
+      finalPage = editFormData.page.trim();
+    }
+
+    const hasMultipleSources = /(?:^|\s)1\)\s+/.test(finalSource) && /(?:^|\s)2\)\s+/.test(finalSource);
+    const mergeDate = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
+    const targetProcessedAt = hasMultipleSources ? (editingProposal.processedAt || mergeDate) : (editingProposal.processedAt && !editingProposal.processedAt.includes('1)') ? editingProposal.processedAt : mergeDate);
+
     try {
       const res = await fetch('/api/update-proposal', {
         method: 'POST',
@@ -546,25 +703,36 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
         body: JSON.stringify({
           id: editingProposal.id,
           updatedProposal: {
-            text: editFormData.text.trim(),
-            verbatim: editFormData.verbatim.trim(),
+            text: finalText,
+            verbatim: finalVerbatim,
             category: editFormData.category.trim(),
             cluster: editFormData.cluster.trim(),
-            source: editFormData.source.trim(),
-            page: editFormData.page.trim()
+            source: finalSource,
+            page: finalPage,
+            processedAt: targetProcessedAt
           }
         })
       });
       if (res.ok) {
         toast.success("Proposal updated successfully.");
+        // Mark as reviewed in background
+        fetch('/api/mark-proposal-reviewed', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: finalText, verbatim: finalVerbatim })
+        }).catch(() => {});
+
         setProposals(prev => prev.map(p => p.id === editingProposal.id ? {
           ...p,
-          text: editFormData.text.trim(),
-          verbatim: editFormData.verbatim.trim(),
+          text: finalText,
+          verbatim: finalVerbatim,
           category: editFormData.category.trim(),
           cluster: editFormData.cluster.trim(),
-          source: editFormData.source.trim(),
-          page: editFormData.page.trim()
+          source: finalSource,
+          page: finalPage,
+          processedAt: targetProcessedAt,
+          isAutoMerged: false,
+          reviewStatus: 'reviewed'
         } : p));
         setEditingProposal(null);
       } else {
@@ -575,6 +743,81 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
       toast.error(`Failed to update proposal: ${err.message}`);
     } finally {
       setIsSavingEdit(false);
+    }
+  };
+
+  const handleSplitVersions = async (splitIndices: number[]) => {
+    if (!editingProposal) return;
+    const total = editFormData.versions.length;
+    const splitCount = splitIndices.length;
+
+    let confirmMsg = '';
+    if (splitCount === total) {
+      confirmMsg = `Disaggregate all ${total} proposals into individual standalone rows in the database?`;
+    } else if (splitCount === 1) {
+      confirmMsg = `Split Proposal ${splitIndices[0] + 1} out into its own standalone table row?`;
+    } else {
+      confirmMsg = `Split ${splitCount} proposals (${splitIndices.map(i => i + 1).join(', ')}) out into separate standalone table rows?`;
+    }
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setIsSplittingProposal(true);
+    try {
+      const res = await fetch('/api/split-proposals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingProposal.id,
+          splitIndices,
+          versions: editFormData.versions,
+          bereich: editFormData.category,
+          cluster: editFormData.cluster
+        })
+      });
+
+      if (res.ok) {
+        if (splitCount === total) {
+          toast.success(`Successfully split all ${total} proposals into separate standalone rows.`);
+        } else {
+          toast.success(`Split ${splitCount} proposal(s) out into standalone table row(s).`);
+        }
+        setEditingProposal(null);
+        await loadProposals();
+      } else {
+        const err = await res.json();
+        toast.error(`Split failed: ${err.error || 'Server error'}`);
+      }
+    } catch (err: any) {
+      toast.error(`Failed to split proposals: ${err.message}`);
+    } finally {
+      setIsSplittingProposal(false);
+    }
+  };
+
+  const handleConfirmManualMerge = async () => {
+    if (selectedProposalIds.length < 2) return;
+    setIsMergingProposals(true);
+    try {
+      const res = await fetch('/api/merge-proposals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedProposalIds })
+      });
+      if (res.ok) {
+        toast.success(`Successfully merged ${selectedProposalIds.length} proposals into consensus row.`);
+        setIsManualMergeModalOpen(false);
+        setIsProposalSelectMode(false);
+        setSelectedProposalIds([]);
+        loadProposals();
+      } else {
+        const err = await res.json();
+        toast.error(`Merge failed: ${err.error || 'Server error'}`);
+      }
+    } catch (e: any) {
+      toast.error(`Error merging proposals: ${e.message}`);
+    } finally {
+      setIsMergingProposals(false);
     }
   };
 
@@ -763,7 +1006,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     const clean = inlineNewCategory.trim();
     if (!clean) return;
     await handleAddCategory(clean);
-    const selectedCats = (editFormData.category || '').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+    const selectedCats = (editFormData.category || '').split(/[,;]+/).map((s: string) => s.trim()).filter(Boolean);
     if (!selectedCats.includes(clean)) {
       const updated = selectedCats.filter((c: string) => c !== 'Sonstiges');
       updated.push(clean);
@@ -776,7 +1019,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   const handleInlineDeleteCategory = async (catToDelete: string, e: React.MouseEvent) => {
     e.stopPropagation();
     await handleDeleteCategory(catToDelete);
-    const selectedCats = (editFormData.category || '').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+    const selectedCats = (editFormData.category || '').split(/[,;]+/).map((s: string) => s.trim()).filter(Boolean);
     const updated = selectedCats.filter((c: string) => c !== catToDelete);
     setEditFormData(prev => ({ ...prev, category: updated.length > 0 ? updated.join(', ') : 'Sonstiges' }));
   };
@@ -784,9 +1027,9 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
   const handleInlineAddCluster = async () => {
     const clean = inlineNewCluster.trim();
     if (!clean) return;
-    const primaryCat = (editFormData.category || 'Sonstiges').split(/[,;/]+/)[0]?.trim() || 'Sonstiges';
+    const primaryCat = (editFormData.category || 'Sonstiges').split(/[,;]+/)[0]?.trim() || 'Sonstiges';
     await handleAddCluster(primaryCat, clean);
-    const selectedClusters = (editFormData.cluster || '').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+    const selectedClusters = (editFormData.cluster || '').split(/[,;]+/).map((s: string) => s.trim()).filter(Boolean);
     if (!selectedClusters.some((c: string) => c.toLowerCase() === clean.toLowerCase())) {
       const updated = selectedClusters.filter((c: string) => c.toLowerCase() !== 'allgemein');
       updated.push(clean);
@@ -798,20 +1041,20 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
 
   const handleInlineDeleteCluster = async (cluToDelete: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const primaryCat = (editFormData.category || 'Sonstiges').split(/[,;/]+/)[0]?.trim() || 'Sonstiges';
+    const primaryCat = (editFormData.category || 'Sonstiges').split(/[,;]+/)[0]?.trim() || 'Sonstiges';
     await handleDeleteCluster(primaryCat, cluToDelete);
-    const selectedClusters = (editFormData.cluster || '').split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean);
+    const selectedClusters = (editFormData.cluster || '').split(/[,;]+/).map((s: string) => s.trim()).filter(Boolean);
     const updated = selectedClusters.filter((c: string) => c.toLowerCase() !== cluToDelete.toLowerCase());
     setEditFormData(prev => ({ ...prev, cluster: updated.length > 0 ? updated.join(', ') : 'Allgemein' }));
   };
 
-  const handleDeleteSpecificVersion = async (versionIndex: 1 | 2) => {
+  const handleDeleteSpecificVersion = async (versionIndex: number) => {
     if (!deleteVersionProposal) return;
     const confirmMsg = `Are you sure you want to delete Proposal ${versionIndex}? This cannot be undone.`;
     if (!window.confirm(confirmMsg)) return;
 
     const merged = getMergedVersions(deleteVersionProposal);
-    if (!merged) {
+    if (!merged || merged.versions.length <= 1) {
       // If it cannot be parsed into multiple versions, delete whole proposal
       const id = deleteVersionProposal.id;
       setDeleteVersionProposal(null);
@@ -819,10 +1062,27 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
       return;
     }
 
-    // If version 1 is deleted, version 2 is kept (and becomes the only entry)
-    // If version 2 is deleted, version 1 is kept (and becomes the only entry)
-    const kept = versionIndex === 1 ? merged.version2 : merged.version1;
+    // Filter out the deleted version (1-based index)
+    const remaining = merged.versions.filter((_, idx) => idx !== (versionIndex - 1));
+    const mergeDate = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
     setIsDeletingVersion(true);
+
+    let updatedText = '';
+    let updatedVerbatim = '';
+    let updatedSource = '';
+    let updatedPage = '';
+
+    if (remaining.length === 1) {
+      updatedText = remaining[0].text;
+      updatedVerbatim = remaining[0].verbatim;
+      updatedSource = remaining[0].source;
+      updatedPage = remaining[0].page;
+    } else {
+      updatedText = remaining.map((v, i) => `${i + 1}) ${v.text}`).join(' ');
+      updatedVerbatim = remaining.map((v, i) => `${i + 1}) ${v.verbatim}`).join(' ');
+      updatedSource = remaining.map((v, i) => `${i + 1}) ${v.source}`).join(' ');
+      updatedPage = remaining.map((v, i) => `${i + 1}) ${v.page}`).join(' ');
+    }
 
     try {
       const res = await fetch('/api/update-proposal', {
@@ -831,23 +1091,26 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
         body: JSON.stringify({
           id: deleteVersionProposal.id,
           updatedProposal: {
-            text: kept.text,
-            verbatim: kept.verbatim,
+            text: updatedText,
+            verbatim: updatedVerbatim,
             category: deleteVersionProposal.category,
-            source: kept.source,
-            page: kept.page
+            cluster: deleteVersionProposal.cluster,
+            source: updatedSource,
+            page: updatedPage,
+            processedAt: mergeDate
           }
         })
       });
 
       if (res.ok) {
-        toast.success(`Deleted Proposal #${versionIndex}. Kept Proposal #${versionIndex === 1 ? 2 : 1}.`);
+        toast.success(`Deleted Proposal #${versionIndex}. ${remaining.length} proposal(s) retained.`);
         setProposals(prev => prev.map(p => p.id === deleteVersionProposal.id ? {
           ...p,
-          text: kept.text,
-          verbatim: kept.verbatim,
-          source: kept.source,
-          page: kept.page
+          text: updatedText,
+          verbatim: updatedVerbatim,
+          source: updatedSource,
+          page: updatedPage,
+          processedAt: mergeDate
         } : p));
         setDeleteVersionProposal(null);
       } else {
@@ -905,24 +1168,30 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     return parseDateStr(b) - parseDateStr(a);
   });
 
-  const uniqueCategories = Array.from(
+  const uniqueBereiche = Array.from(
     new Set([
-      ...TAXONOMY_CATEGORIES,
+      ...TAXONOMY_BEREICHE,
       ...Object.keys(taxonomy),
-      ...proposals.flatMap(p => (p.category || '').split(/[,;/]+/).map((c: string) => c.trim()).filter(Boolean))
+      ...proposals.flatMap(p => (p.bereich || p.category || '').split(/[,;]+/).map((c: string) => c.trim()).filter(Boolean))
     ])
   ).sort((a: string, b: string) => a.localeCompare(b));
+  const uniqueCategories = uniqueBereiche;
 
   const uniqueClusters = Array.from(
     new Set([
       ...COMMON_CLUSTERS,
       ...Object.values(taxonomy).flat(),
-      ...proposals.flatMap(p => (p.cluster || '').split(/[,;/]+/).map((c: string) => c.trim()).filter(Boolean))
+      ...proposals.flatMap(p => (p.cluster || '').split(/[,;]+/).map((c: string) => c.trim()).filter(Boolean))
     ])
+  ).sort((a: string, b: string) => a.localeCompare(b));
+
+  const tableClusters = Array.from(
+    new Set(proposals.flatMap(p => (p.cluster || '').split(/[,;]+/).map((c: string) => c.trim()).filter(Boolean)))
   ).sort((a: string, b: string) => a.localeCompare(b));
 
   // Count proposals that contain multiple proposal statements (merged proposals)
   const multipleProposalsCount = proposals.filter(p => Boolean(getMergedVersions(p))).length;
+  const autoMergedProposalsCount = proposals.filter(p => Boolean(p.isAutoMerged || p.reviewStatus === 'auto_merged')).length;
 
   const filteredProposals = proposals.filter(p => {
     // 1. Text Search Filter
@@ -930,7 +1199,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
       (p.text || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
       (p.verbatim || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (p.source || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (p.category || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (p.bereich || p.category || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (p.cluster || '').toLowerCase().includes(searchTerm.toLowerCase());
 
     // 2. File Name Filter
@@ -941,18 +1210,21 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     const matchesDate = selectedDateFilter === 'ALL' || 
       getProposalDates(p.processedAt || '').includes(selectedDateFilter);
 
-    // 4. Category Filter (multi-category aware)
-    const matchesCategory = selectedCategoryFilter === 'ALL' ||
-      (p.category || '').split(/[,;/]+/).map((c: string) => c.trim().toLowerCase()).includes(selectedCategoryFilter.trim().toLowerCase());
+    // 4. Domain (Bereich) Filter (multi-domain aware)
+    const matchesBereich = selectedBereichFilter === 'ALL' ||
+      (p.bereich || p.category || '').split(/[,;]+/).map((c: string) => c.trim().toLowerCase()).includes(selectedBereichFilter.trim().toLowerCase());
 
     // 5. Cluster Filter (multi-cluster aware)
     const matchesCluster = selectedClusterFilter === 'ALL' ||
-      (p.cluster || '').split(/[,;/]+/).map((c: string) => c.trim().toLowerCase()).includes(selectedClusterFilter.trim().toLowerCase());
+      (p.cluster || '').split(/[,;]+/).map((c: string) => c.trim().toLowerCase()).includes(selectedClusterFilter.trim().toLowerCase());
 
     // 6. Multiple Proposals in Statement Filter
     const matchesMultipleProposals = !showMultipleProposalsOnly || Boolean(getMergedVersions(p));
 
-    return matchesSearch && matchesFile && matchesDate && matchesCategory && matchesCluster && matchesMultipleProposals;
+    // 7. Auto-Merged (Awaiting Review) Filter
+    const matchesAutoMerged = !showAutoMergedOnly || Boolean(p.isAutoMerged || p.reviewStatus === 'auto_merged');
+
+    return matchesSearch && matchesFile && matchesDate && matchesBereich && matchesCluster && matchesMultipleProposals && matchesAutoMerged;
   });
 
   // Client-side export of filtered proposals as CSV
@@ -961,7 +1233,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
       toast.error("No proposals to export in current view.");
       return;
     }
-    const headers = ['Vorschlag', 'Exaktes Verbatim', 'Quelldokument', 'Seitennummer', 'Kategorie', 'Cluster', 'Verarbeitungsdatum'];
+    const headers = ['Vorschlag', 'Exaktes Verbatim', 'Quelldokument', 'Seitennummer', 'Bereich', 'Cluster', 'Verarbeitungsdatum'];
     const csvRows = [headers.map(escapeCsvField).join(',')];
 
     for (const p of filteredProposals) {
@@ -970,7 +1242,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
         escapeCsvField(p.verbatim || ''),
         escapeCsvField(p.source || ''),
         escapeCsvField(p.page || ''),
-        escapeCsvField(p.category || ''),
+        escapeCsvField(p.bereich || p.category || ''),
         escapeCsvField(p.cluster || 'Allgemein'),
         escapeCsvField(p.processedAt || '')
       ].join(','));
@@ -984,14 +1256,36 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     // Construct dynamic clean filename based on applied filters
     const fileSuffix = selectedFileFilter !== 'ALL' ? `_${selectedFileFilter.replace(/\.pdf$/i, '')}` : '';
     const dateSuffix = selectedDateFilter !== 'ALL' ? `_${selectedDateFilter.replace(/[^\w]/g, '-')}` : '';
-    const categorySuffix = selectedCategoryFilter !== 'ALL' ? `_${selectedCategoryFilter.replace(/[^\w]+/g, '-')}` : '';
+    const domainSuffix = selectedBereichFilter !== 'ALL' ? `_${selectedBereichFilter.replace(/[^\w]+/g, '-')}` : '';
     const multipleSuffix = showMultipleProposalsOnly ? '_dual-proposals' : '';
-    link.setAttribute('download', `reforms_filtered${fileSuffix}${dateSuffix}${categorySuffix}${multipleSuffix}.csv`);
+    link.setAttribute('download', `reforms_filtered${fileSuffix}${dateSuffix}${domainSuffix}${multipleSuffix}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     toast.success(`Exported ${filteredProposals.length} filtered proposals.`);
+  };
+
+  const handleDownloadMasterCsv = async () => {
+    try {
+      const response = await fetch(`/api/download-master-csv?t=${Date.now()}`, { cache: 'no-store' });
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'extracted_reforms_database.csv');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      toast.success('Master CSV downloaded successfully.');
+    } catch (err) {
+      console.error('Failed to download master CSV:', err);
+      toast.error('Failed to download master CSV');
+    }
   };
 
   const fetchAndSet = async <T,>(url: string, setter: (data: T) => void, label: string): Promise<T | null> => {
@@ -1102,17 +1396,17 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
     return () => window.removeEventListener('focus', handleFocus);
   }, []);
 
-  const handleStartSearch = (category: string) => {
-    setSelectedCategory(category);
-    runWebDiscovery(category);
+  const handleStartSearch = (bereich: string) => {
+    setSelectedBereich(bereich);
+    runWebDiscovery(bereich);
   };
 
-  const runWebDiscovery = async (category: string) => {
-    setIsCategoryModalOpen(false);
+  const runWebDiscovery = async (bereich: string) => {
+    setIsBereichModalOpen(false);
     setIsScraping(true);
-    const toastId = toast.loading(`Scanning Tavily for "${category}" documents...`);
+    const toastId = toast.loading(`Scanning Tavily for "${bereich}" documents...`);
     try {
-      const response = await fetch(`/api/search-documents?category=${encodeURIComponent(category)}`);
+      const response = await fetch(`/api/search-documents?category=${encodeURIComponent(bereich)}`);
       if (!response.ok) {
         throw new Error("Tavily search failed");
       }
@@ -1218,7 +1512,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
           <Button 
             variant="outline" 
             size="sm" 
-            onClick={() => setIsCategoryModalOpen(true)} 
+            onClick={() => setIsBereichModalOpen(true)} 
             disabled={isScraping}
             className="border-sky-200 bg-sky-50/70 hover:bg-sky-100 text-sky-800 font-semibold shadow-2xs gap-1.5 h-9"
           >
@@ -1457,7 +1751,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
             </p>
           ) : (
             <div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                 {(!isDocsExpanded && unprocessedFiles.length > 2
                   ? unprocessedFiles.slice(0, 2)
                   : unprocessedFiles
@@ -1553,7 +1847,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
             </p>
           ) : (
             <div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
                 {(!isProcessedExpanded && processedDocs.length > 2
                   ? processedDocs.slice(0, 2)
                   : processedDocs
@@ -1689,6 +1983,17 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                   >
                     {filteredProposals.length > 0 && filteredProposals.every(p => selectedProposalIds.includes(p.id)) ? 'Deselect All' : 'Select All'}
                   </Button>
+                  {selectedProposalIds.length >= 2 && (
+                    <Button
+                      variant="default"
+                      size="sm"
+                      className="h-7 text-xs font-semibold px-2.5 gap-1.5 bg-purple-700 hover:bg-purple-800 text-white shadow-2xs cursor-pointer"
+                      onClick={() => setIsManualMergeModalOpen(true)}
+                    >
+                      <GitMerge className="w-3.5 h-3.5" />
+                      Merge Selected ({selectedProposalIds.length})
+                    </Button>
+                  )}
                   {selectedProposalIds.length > 0 && (
                     <Button
                       variant="destructive"
@@ -1721,12 +2026,12 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                   disabled={proposals.length === 0}
                 >
                   <CheckSquare className="w-3.5 h-3.5 text-zinc-500" />
-                  Select
+                  Select (to Merge/Delete)
                 </Button>
               )}
 
               {/* Download Filtered CSV Button (Active when filtered or specific view) */}
-              {(selectedFileFilter !== 'ALL' || selectedDateFilter !== 'ALL' || selectedCategoryFilter !== 'ALL' || selectedClusterFilter !== 'ALL' || showMultipleProposalsOnly || searchTerm.trim() !== '') && (
+              {(selectedFileFilter !== 'ALL' || selectedDateFilter !== 'ALL' || selectedBereichFilter !== 'ALL' || selectedClusterFilter !== 'ALL' || showMultipleProposalsOnly || searchTerm.trim() !== '') && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -1743,7 +2048,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 variant="outline"
                 size="sm"
                 className="flex items-center gap-1.5 shrink-0 border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-emerald-800 font-semibold shadow-2xs h-9 text-xs rounded-lg"
-                onClick={() => window.open('/api/download-master-csv', '_blank')}
+                onClick={handleDownloadMasterCsv}
                 title="Download entire master database as CSV"
               >
                 <Download className="w-4 h-4 text-emerald-600" />
@@ -1880,10 +2185,10 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
               </DropdownMenu>
             </div>
 
-            {/* Category Filter Dropdown */}
+            {/* Domain Filter Dropdown */}
             <div className="flex items-center gap-1.5">
               <span className="text-[11px] font-medium text-zinc-500 shrink-0">
-                Category:
+                Domain:
               </span>
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -1891,37 +2196,37 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-8 text-xs font-medium bg-white hover:bg-zinc-50 border border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-lg px-2.5 flex items-center justify-between gap-2 max-w-[220px] shadow-2xs cursor-pointer"
+                      className="h-8 text-xs font-medium bg-white hover:bg-zinc-50 border border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-lg px-2.5 flex items-center justify-between gap-2 max-w-[240px] shadow-2xs cursor-pointer"
                     >
                       <span className="truncate">
-                        {selectedCategoryFilter === 'ALL'
-                          ? `All Categories (${uniqueCategories.length})`
-                          : selectedCategoryFilter}
+                        {selectedBereichFilter === 'ALL'
+                          ? `All Domains (${uniqueBereiche.length})`
+                          : selectedBereichFilter}
                       </span>
                       <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0 ml-0.5" />
                     </Button>
                   }
                 />
-                <DropdownMenuContent align="start" className="w-56 max-h-72 overflow-y-auto custom-scrollbar p-1 shadow-lg border border-zinc-200 !bg-white">
+                <DropdownMenuContent align="start" className="w-60 max-h-72 overflow-y-auto custom-scrollbar p-1 shadow-lg border border-zinc-200 !bg-white">
                   <DropdownMenuRadioGroup
-                    value={selectedCategoryFilter}
-                    onValueChange={(val) => setSelectedCategoryFilter(val)}
+                    value={selectedBereichFilter}
+                    onValueChange={(val) => setSelectedBereichFilter(val)}
                   >
                     <DropdownMenuRadioItem
                       value="ALL"
                       className="text-xs font-medium cursor-pointer py-1.5 px-2 rounded-md hover:bg-zinc-100"
                     >
-                      <span className="font-semibold">All Categories</span>
-                      <span className="text-zinc-500 font-mono text-[10px] ml-1">({uniqueCategories.length})</span>
+                      <span className="font-semibold">All Domains</span>
+                      <span className="text-zinc-500 font-mono text-[10px] ml-1">({uniqueBereiche.length})</span>
                     </DropdownMenuRadioItem>
                     <DropdownMenuSeparator className="my-1 bg-zinc-200" />
-                    {uniqueCategories.map((category) => (
+                    {uniqueBereiche.map((bereich) => (
                       <DropdownMenuRadioItem
-                        key={category}
-                        value={category}
+                        key={bereich}
+                        value={bereich}
                         className="text-xs cursor-pointer py-1.5 px-2 rounded-md truncate hover:bg-zinc-100"
                       >
-                        <span className="truncate" title={category}>{category}</span>
+                        <span className="truncate" title={bereich}>{bereich}</span>
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
@@ -1939,7 +2244,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                     >
                       <span className="truncate">
                         {selectedClusterFilter === 'ALL'
-                          ? `All Clusters (${uniqueClusters.length})`
+                          ? `All Clusters (${tableClusters.length})`
                           : selectedClusterFilter}
                       </span>
                       <ChevronDown className="w-3.5 h-3.5 text-zinc-600 shrink-0 ml-0.5" />
@@ -1956,10 +2261,10 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                       className="text-xs font-medium cursor-pointer py-1.5 px-2 rounded-md hover:bg-zinc-100"
                     >
                       <span className="font-semibold">All Clusters</span>
-                      <span className="text-zinc-500 font-mono text-[10px] ml-1">({uniqueClusters.length})</span>
+                      <span className="text-zinc-500 font-mono text-[10px] ml-1">({tableClusters.length})</span>
                     </DropdownMenuRadioItem>
                     <DropdownMenuSeparator className="my-1 bg-zinc-200" />
-                    {uniqueClusters.map((cluster) => (
+                    {tableClusters.map((cluster) => (
                       <DropdownMenuRadioItem
                         key={cluster}
                         value={cluster}
@@ -1996,8 +2301,31 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
               )}
             </Button>
 
+            {/* AWAITING REVIEW Toggle Button */}
+            <Button
+              variant={showAutoMergedOnly ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setShowAutoMergedOnly(prev => !prev)}
+              className={`h-8 text-xs font-semibold rounded-lg px-2.5 flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs ${
+                showAutoMergedOnly
+                  ? '!bg-amber-600 hover:!bg-amber-700 !text-white !border-amber-600'
+                  : '!bg-white hover:!bg-amber-50 !text-zinc-700 hover:!text-zinc-900 border-zinc-300'
+              }`}
+              title="Show only consensus rows that require review"
+            >
+              <Activity className={`w-3.5 h-3.5 ${showAutoMergedOnly ? '!text-white' : 'text-amber-600'}`} />
+              <span>AWAITING REVIEW</span>
+              {autoMergedProposalsCount > 0 && (
+                <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full font-bold transition-colors ${
+                  showAutoMergedOnly ? 'bg-amber-800 text-white' : 'bg-amber-100 text-amber-900'
+                }`}>
+                  {autoMergedProposalsCount}
+                </span>
+              )}
+            </Button>
+
             {/* Reset Filters Button */}
-            {(selectedFileFilter !== 'ALL' || selectedDateFilter !== 'ALL' || selectedCategoryFilter !== 'ALL' || selectedClusterFilter !== 'ALL' || showMultipleProposalsOnly || searchTerm.trim() !== '') && (
+            {(selectedFileFilter !== 'ALL' || selectedDateFilter !== 'ALL' || selectedBereichFilter !== 'ALL' || selectedClusterFilter !== 'ALL' || showMultipleProposalsOnly || showAutoMergedOnly || searchTerm.trim() !== '') && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -2005,9 +2333,10 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 onClick={() => {
                   setSelectedFileFilter('ALL');
                   setSelectedDateFilter('ALL');
-                  setSelectedCategoryFilter('ALL');
+                  setSelectedBereichFilter('ALL');
                   setSelectedClusterFilter('ALL');
                   setShowMultipleProposalsOnly(false);
+                  setShowAutoMergedOnly(false);
                   setSearchTerm('');
                 }}
               >
@@ -2017,17 +2346,28 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
             )}
           </div>
         </CardHeader>
-        <CardContent className="pt-6">
-          <div className="overflow-y-scroll h-[500px] pr-1 custom-scrollbar">
-            <div className="border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden">
-              <Table className="w-full border-collapse">
+        <CardContent className="pt-4 sm:pt-6">
+          <div className="overflow-y-scroll overflow-x-auto min-h-[520px] h-[calc(100vh-270px)] pr-1 custom-scrollbar">
+            <div className="border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg min-w-[1100px]">
+              <Table className="w-full table-fixed border-collapse">
+                <colgroup>
+                  {isProposalSelectMode && <col style={{ width: '3%' }} />}
+                  <col style={{ width: isProposalSelectMode ? '20.5%' : '22%' }} />
+                  <col style={{ width: isProposalSelectMode ? '19.5%' : '21%' }} />
+                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '13.5%' }} />
+                  <col style={{ width: '5.5%' }} />
+                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '6%' }} />
+                </colgroup>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent border-b border-dashed border-zinc-200 bg-gradient-to-r from-zinc-50 via-slate-50 to-zinc-50">
                     {isProposalSelectMode && (
-                      <TableHead className="w-10 text-center border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                      <TableHead className="text-center align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800 p-1">
                         <button
                           type="button"
-                          className="align-middle text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                          className="align-middle text-muted-foreground hover:text-primary transition-colors cursor-pointer inline-flex items-center justify-center"
                           onClick={() => {
                             const allFilteredIds = filteredProposals.map(p => p.id);
                             const isAllSelected = allFilteredIds.length > 0 && allFilteredIds.every(id => selectedProposalIds.includes(id));
@@ -2051,14 +2391,47 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                         </button>
                       </TableHead>
                     )}
-                    <TableHead className="col-header border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3">Proposal</TableHead>
-                    <TableHead className="col-header border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3">Exact Verbatim</TableHead>
-                    <TableHead className="col-header border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3">Category</TableHead>
-                    <TableHead className="col-header border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3">Cluster</TableHead>
-                    <TableHead className="col-header border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3">Source Document (Quelldokument)</TableHead>
-                    <TableHead className="col-header text-center border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3">Page</TableHead>
-                    <TableHead className="col-header text-right border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3">Processed Date</TableHead>
-                    <TableHead className="col-header text-center w-24 px-2">Actions</TableHead>
+                    <TableHead className="text-center align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3 py-3 text-xs font-bold text-zinc-900 whitespace-nowrap">
+                      <div className="leading-tight text-center">
+                        <div>Proposal</div>
+                        <div className="text-[10px] text-zinc-500 font-normal mt-0.5">(Vorschlag)</div>
+                      </div>
+                    </TableHead>
+                    <TableHead className="text-center align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800 px-3 py-3 text-xs font-bold text-zinc-900 whitespace-nowrap">
+                      <div className="leading-tight text-center">Verbatim</div>
+                    </TableHead>
+                    <TableHead className="text-center align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800 px-2.5 py-3 text-xs font-bold text-zinc-900 whitespace-nowrap">
+                      <div className="leading-tight text-center">
+                        <div>Domain</div>
+                        <div className="text-[10px] text-zinc-500 font-normal mt-0.5">(Bereich)</div>
+                      </div>
+                    </TableHead>
+                    <TableHead className="text-center align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800 px-2.5 py-3 text-xs font-bold text-zinc-900 whitespace-nowrap">
+                      <div className="text-center">Cluster</div>
+                    </TableHead>
+                    <TableHead className="text-center align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800 px-2.5 py-2 text-xs font-bold text-zinc-900">
+                      <div className="leading-tight text-center">
+                        <div>Source Document</div>
+                        <div className="text-[10px] text-zinc-500 font-normal mt-0.5">(Quelldokument)</div>
+                      </div>
+                    </TableHead>
+                    <TableHead className="text-center align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800 px-1 py-2 text-xs font-bold text-zinc-900">
+                      <div className="leading-tight">
+                        <div>Page</div>
+                        <div className="text-[10px] text-zinc-500 font-normal leading-tight mt-0.5">
+                          (Seiten-<br />nummer)
+                        </div>
+                      </div>
+                    </TableHead>
+                    <TableHead className="text-center align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800 px-2 py-2.5 text-xs font-bold text-zinc-900">
+                      <div className="leading-tight">
+                        <div>Processed Date</div>
+                        <div className="text-[10px] text-zinc-500 font-normal leading-none mt-0.5">(Verarbeitungsdatum)</div>
+                      </div>
+                    </TableHead>
+                    <TableHead className="text-center align-middle px-1 py-3 text-xs font-bold text-zinc-900 whitespace-nowrap">
+                      Actions
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -2067,33 +2440,33 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                       Array.from({ length: 6 }).map((_, idx) => (
                         <TableRow key={`skeleton-row-${idx}`} className="border-b border-dashed border-zinc-200">
                           {isProposalSelectMode && (
-                            <TableCell className="w-10 text-center py-4 border-r border-dashed border-zinc-200">
+                            <TableCell className="text-center py-3 px-1 border-r border-dashed border-zinc-200">
                               <div className="w-4 h-4 bg-zinc-200/60 rounded animate-pulse mx-auto" />
                             </TableCell>
                           )}
-                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                          <TableCell className="px-3 py-3 border-r border-dashed border-zinc-200">
                             <div className="h-4 bg-zinc-200/70 rounded animate-pulse w-3/4 mb-1.5" />
                             <div className="h-3 bg-zinc-100 rounded animate-pulse w-1/2" />
                           </TableCell>
-                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                          <TableCell className="px-3 py-3 border-r border-dashed border-zinc-200">
                             <div className="h-4 bg-zinc-200/50 rounded animate-pulse w-2/3" />
                           </TableCell>
-                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                          <TableCell className="px-2.5 py-3 border-r border-dashed border-zinc-200">
                             <div className="h-5 w-16 bg-zinc-200/60 rounded-md animate-pulse" />
                           </TableCell>
-                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
+                          <TableCell className="px-2.5 py-3 border-r border-dashed border-zinc-200">
                             <div className="h-5 w-20 bg-zinc-200/60 rounded-md animate-pulse" />
                           </TableCell>
-                          <TableCell className="px-3 py-4 border-r border-dashed border-zinc-200">
-                            <div className="h-4 bg-zinc-200/50 rounded animate-pulse w-32" />
+                          <TableCell className="px-2.5 py-3 border-r border-dashed border-zinc-200">
+                            <div className="h-4 bg-zinc-200/50 rounded animate-pulse w-24" />
                           </TableCell>
-                          <TableCell className="text-center px-3 py-4 border-r border-dashed border-zinc-200">
+                          <TableCell className="text-center px-1 py-3 border-r border-dashed border-zinc-200">
                             <div className="h-4 w-6 bg-zinc-200/60 rounded animate-pulse mx-auto" />
                           </TableCell>
-                          <TableCell className="text-right px-3 py-4 border-r border-dashed border-zinc-200">
-                            <div className="h-4 w-20 bg-zinc-200/60 rounded animate-pulse ml-auto" />
+                          <TableCell className="text-center px-2 py-3 border-r border-dashed border-zinc-200">
+                            <div className="h-4 w-16 bg-zinc-200/60 rounded animate-pulse mx-auto" />
                           </TableCell>
-                          <TableCell className="text-center px-2 py-4">
+                          <TableCell className="text-center px-1 py-3">
                             <div className="h-7 w-12 bg-zinc-200/60 rounded animate-pulse mx-auto" />
                           </TableCell>
                         </TableRow>
@@ -2117,10 +2490,10 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                             className={`data-grid-row group border-b border-dashed border-zinc-200 dark:border-zinc-800 transition-colors hover:bg-muted/30 ${isSelected ? 'bg-primary/5' : ''}`}
                           >
                             {isProposalSelectMode && (
-                              <TableCell className="w-10 text-center py-4 align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                              <TableCell className="text-center py-3 px-1 align-middle border-r border-dashed border-zinc-200 dark:border-zinc-800">
                                 <button
                                   type="button"
-                                  className="text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                                  className="text-muted-foreground hover:text-primary transition-colors cursor-pointer inline-flex items-center justify-center"
                                   onClick={() => {
                                     setSelectedProposalIds(prev => 
                                       isSelected ? prev.filter(id => id !== proposal.id) : [...prev, proposal.id]
@@ -2135,55 +2508,65 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                                 </button>
                               </TableCell>
                             )}
-                            <TableCell className="py-4 px-3 max-w-md whitespace-normal break-words border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                            <TableCell className="py-3 px-3 align-middle whitespace-normal break-words border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                              {proposal.isAutoMerged ? (
+                                <div className="mb-1.5 flex items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 shadow-2xs">
+                                    <Activity className="w-2.5 h-2.5 text-amber-600 animate-pulse" />
+                                    AWAITING REVIEW
+                                  </span>
+                                </div>
+                              ) : null}
                               <div className="text-xs leading-relaxed font-medium">
                                 {renderNumberedText(proposal.text, false)}
                               </div>
                             </TableCell>
-                            <TableCell className="py-4 px-3 max-w-md whitespace-normal break-words text-muted-foreground border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                            <TableCell className="py-3 px-3 align-top whitespace-normal break-words text-muted-foreground border-r border-dashed border-zinc-200 dark:border-zinc-800">
                               <div className="text-xs leading-relaxed">
                                 {renderNumberedText(proposal.verbatim, true)}
                               </div>
                             </TableCell>
-                            <TableCell className="align-middle px-3 whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
-                              <div className="flex flex-wrap gap-1">
-                                {(proposal.category || 'Sonstiges')
-                                  .split(/[,;/]+/)
+                            <TableCell className="align-middle px-2.5 whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                              <div className="flex min-w-0 flex-wrap justify-center gap-1">
+                                {(proposal.bereich || proposal.category || 'Sonstiges')
+                                  .split(/[,;]+/)
                                   .map((c: string) => c.trim())
                                   .filter(Boolean)
                                   .map((cat: string, idx: number) => (
-                                    <span key={idx} className={`inline-block whitespace-nowrap font-semibold text-[10px] px-2.5 py-0.5 rounded-md border ${getCategoryBadge(cat)}`}>
-                                      {cat}
+                                    <span key={idx} className={`inline-block flex-none w-fit max-w-none whitespace-normal text-left leading-tight font-semibold text-[10px] px-2.5 py-0.5 rounded-md border ${getBereichBadge(cat)}`}>
+                                      {renderCompactPillText(cat)}
                                     </span>
                                   ))}
                               </div>
                             </TableCell>
-                            <TableCell className="align-middle px-3 whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
-                              <div className="flex flex-wrap gap-1">
+                            <TableCell className="align-middle px-2.5 whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                              <div className="flex min-w-0 flex-wrap justify-center gap-1">
                                 {(proposal.cluster || 'Sonstiges')
-                                  .split(/[,;/]+/)
+                                  .split(/[,;]+/)
                                   .map((c: string) => c.trim())
                                   .filter(Boolean)
                                   .map((clu: string, idx: number) => (
-                                    <span key={idx} className={`inline-block whitespace-nowrap font-medium text-[10px] px-2.5 py-0.5 rounded-md border shadow-2xs ${getClusterBadge(clu)}`}>
-                                      {clu}
+                                    <span key={idx} className={`inline-block flex-none w-fit max-w-none whitespace-normal text-left leading-tight font-medium text-[10px] px-2.5 py-0.5 rounded-md border shadow-2xs ${getClusterBadge(clu)}`}>
+                                      {renderCompactPillText(clu)}
                                     </span>
                                   ))}
                               </div>
                             </TableCell>
-                            <TableCell className="align-middle px-3 whitespace-normal break-words border-r border-dashed border-zinc-200 dark:border-zinc-800">
-                              <div className="max-w-[280px]">
+                            <TableCell className="align-middle px-2.5 whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                              <div className="w-full">
                                 {renderNumberedSource(proposal.source)}
                               </div>
                             </TableCell>
-                            <TableCell className="text-center align-middle px-3 font-mono text-xs font-semibold whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                            <TableCell className="text-center align-middle px-1 font-mono text-xs font-semibold whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
                               {renderNumberedText(proposal.page, false)}
                             </TableCell>
-                            <TableCell className="text-right align-middle px-3 text-xs font-mono text-muted-foreground whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
-                              {renderNumberedText(proposal.processedAt, false)}
+                            <TableCell className="text-center align-middle px-2 text-xs font-mono whitespace-normal border-r border-dashed border-zinc-200 dark:border-zinc-800">
+                              <span style={{ color: '#18181b' }}>
+                                {renderNumberedText(proposal.processedAt, false)}
+                              </span>
                             </TableCell>
-                            <TableCell className="text-center align-middle px-2 whitespace-nowrap">
-                              <div className="flex items-center justify-center gap-1">
+                            <TableCell className="text-center align-middle px-1 whitespace-nowrap">
+                              <div className="flex items-center justify-center gap-0.5">
                                 <Button
                                   variant="ghost"
                                   size="sm"
@@ -2231,17 +2614,17 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
         </CardContent>
       </Card>
 
-      {/* Category Selection Modal */}
-      {isCategoryModalOpen && (
+      {/* Domain Selection Modal */}
+      {isBereichModalOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-[0_4px_12px_rgba(0,0,0,0.1)] w-full max-w-md overflow-hidden text-zinc-900 border-0">
             <div className="p-6 border-b border-zinc-100 flex items-center justify-between">
-              <h3 className="text-lg font-bold">Select Category for Discovery</h3>
+              <h3 className="text-lg font-bold">Select Domain for Discovery</h3>
               <Button 
                 variant="ghost" 
                 size="sm" 
                 className="h-8 w-8 p-0 rounded-lg"
-                onClick={() => setIsCategoryModalOpen(false)}
+                onClick={() => setIsBereichModalOpen(false)}
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -2257,13 +2640,13 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 "Föderalismus",
                 "Governance",
                 "Random"
-              ].map((category) => (
+              ].map((bereich) => (
                 <button
-                  key={category}
+                  key={bereich}
                   className="w-full text-left px-4 py-3 rounded-lg hover:bg-zinc-50 border border-zinc-100 hover:border-zinc-200 transition-all font-medium text-sm flex items-center justify-between group"
-                  onClick={() => handleStartSearch(category)}
+                  onClick={() => handleStartSearch(bereich)}
                 >
-                  <span>{category}</span>
+                  <span>{bereich}</span>
                   <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
                 </button>
               ))}
@@ -2280,7 +2663,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
             <div className="p-6 border-b border-zinc-100 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-lg font-bold">Retrieved Policy Documents</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">Category: {selectedCategory} • Select documents to download into the repository</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Domain: {selectedBereich} • Select documents to download into the repository</p>
               </div>
               <Button 
                 variant="ghost" 
@@ -2462,14 +2845,17 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
               {/* Merged Proposal Quick Picker (if proposal contains merged versions) */}
               {(() => {
                 const merged = getMergedVersions(editingProposal);
-                if (!merged) return null;
+                if (!merged || editFormData.versions.length <= 1) return null;
+                const totalVersions = editFormData.versions.length;
+                const selectedCount = editFormData.versions.filter(v => v.selected).length;
+
                 return (
                   <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
                           <GitMerge className="w-3.5 h-3.5 text-indigo-600" />
-                          Merged Proposal Detected (Multiple Sources)
+                          Merged Proposal ({totalVersions} Sources)
                         </span>
                         {isLoadingSimilarity ? (
                           <span className="text-[11px] font-mono text-zinc-500 animate-pulse bg-white/70 px-2 py-0.5 rounded-full border border-zinc-200">
@@ -2487,54 +2873,105 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                           </span>
                         ) : null}
                       </div>
-                      <span className="text-[11px] text-zinc-600">Quickly adopt one version:</span>
+                      <span className="text-[11px] font-medium text-indigo-700">
+                        {editFormData.isMultiVersion ? `${selectedCount} of ${totalVersions} selected to merge` : 'Single Proposal Mode'}
+                      </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+
+                    {editFormData.versions.filter(v => v.text && v.text.trim()).length > 1 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {editFormData.versions.map((ver, idx) => {
+                          if (!ver.text || !ver.text.trim()) return null;
+                          const isSingleAdopted = editFormData.isMultiVersion && editFormData.versions.filter(v => v.selected && v.text.trim()).length === 1 && ver.selected;
+                          const docShort = (ver.source || '').split('(')[0].replace(/\.pdf/i, '').trim().substring(0, 22);
+                          return (
+                            <Button
+                              key={idx}
+                              type="button"
+                              size="sm"
+                              variant={isSingleAdopted ? 'default' : 'outline'}
+                              className={`text-xs font-semibold shadow-2xs ${
+                                isSingleAdopted
+                                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                                  : 'bg-white border-zinc-300 hover:bg-zinc-100 text-zinc-800'
+                              }`}
+                              onClick={() => {
+                                setEditFormData(prev => ({
+                                  ...prev,
+                                  isMultiVersion: true,
+                                  text: ver.text,
+                                  versions: prev.versions.map((v, i) => ({
+                                    ...v,
+                                    selected: i === idx
+                                  }))
+                                }));
+                                toast.info(`Adopted Proposal ${idx + 1} statement (all sources, verbatims & pages preserved).`);
+                              }}
+                            >
+                              Adopt Proposal {idx + 1} {docShort ? `(${docShort}...)` : ''}
+                            </Button>
+                          );
+                        })}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={editFormData.isMultiVersion && editFormData.versions.filter(v => v.text.trim()).every(v => v.selected) ? 'default' : 'ghost'}
+                          className={`text-xs ${
+                            editFormData.isMultiVersion && editFormData.versions.filter(v => v.text.trim()).every(v => v.selected)
+                              ? 'bg-zinc-900 text-white hover:bg-zinc-800 font-semibold'
+                              : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/80'
+                          }`}
+                          onClick={() => {
+                            setEditFormData(prev => ({
+                              ...prev,
+                              isMultiVersion: true,
+                              versions: prev.versions.map(v => ({ ...v, selected: true }))
+                            }));
+                            toast.info(`Keeping all proposals.`);
+                          }}
+                        >
+                          Keep All Proposals
+                        </Button>
+                      </div>
+                    )}
+
+                    {/* Split Options Row */}
+                    <div className="pt-2 border-t border-indigo-100 flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-bold text-zinc-700 flex items-center gap-1 mr-1">
+                        <Split className="w-3.5 h-3.5 text-purple-600" />
+                        Split Options:
+                      </span>
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="text-xs font-semibold bg-white border-zinc-300 hover:bg-zinc-100 text-zinc-800 shadow-2xs"
-                        onClick={() => {
-                          setEditFormData(prev => ({
-                            ...prev,
-                            text: merged.version1.text
-                          }));
-                          toast.info("Adopted Version 1 statement (kept all sources, quotes & pages).");
-                        }}
+                        disabled={isSplittingProposal}
+                        className="h-7 text-xs bg-white hover:bg-purple-50 text-purple-800 border-purple-300 hover:border-purple-400 font-semibold gap-1.5 shadow-2xs cursor-pointer"
+                        onClick={() => handleSplitVersions(editFormData.versions.map((_, i) => i))}
+                        title="Disaggregate all merged proposals in this row into separate standalone proposals"
                       >
-                        Adopt Statement 1 ({merged.version1.source.split('(')[0].replace(/\.pdf/i, '').trim().substring(0, 20)}...)
+                        <Split className="w-3 h-3 text-purple-600" />
+                        Split All into Separate Rows
                       </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="text-xs font-semibold bg-white border-zinc-300 hover:bg-zinc-100 text-zinc-800 shadow-2xs"
-                        onClick={() => {
-                          setEditFormData(prev => ({
-                            ...prev,
-                            text: merged.version2.text
-                          }));
-                          toast.info("Adopted Version 2 statement (kept all sources, quotes & pages).");
-                        }}
-                      >
-                        Adopt Statement 2 ({merged.version2.source.split('(')[0].replace(/\.pdf/i, '').trim().substring(0, 20)}...)
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="text-xs text-zinc-600 hover:text-zinc-900 hover:bg-white/80"
-                        onClick={() => {
-                          setEditFormData(prev => ({
-                            ...prev,
-                            text: editingProposal.text
-                          }));
-                          toast.info("Restored both merged proposal statements.");
-                        }}
-                      >
-                        Keep Both Statements
-                      </Button>
+                      {selectedCount > 0 && selectedCount < totalVersions && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isSplittingProposal}
+                          className="h-7 text-xs bg-white hover:bg-purple-50 text-purple-800 border-purple-300 hover:border-purple-400 font-semibold gap-1.5 shadow-2xs cursor-pointer"
+                          onClick={() => {
+                            const checkedIndices = editFormData.versions
+                              .map((v, i) => (v.selected ? i : -1))
+                              .filter(i => i >= 0);
+                            handleSplitVersions(checkedIndices);
+                          }}
+                          title={`Split the ${selectedCount} checked proposal(s) into standalone table row(s)`}
+                        >
+                          <Split className="w-3 h-3 text-purple-600" />
+                          Split Checked ({selectedCount})
+                        </Button>
+                      )}
                     </div>
                   </div>
                 );
@@ -2542,57 +2979,171 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
 
               {/* Proposal Text */}
               <div>
-                <label className="text-xs font-bold text-zinc-700 block mb-1">
-                  Proposal Statement (Vorschlag)
-                </label>
-                <Textarea
-                  rows={4}
-                  value={editFormData.text}
-                  onChange={e => setEditFormData(prev => ({ ...prev, text: e.target.value }))}
-                  className="text-xs leading-relaxed"
-                  placeholder="Enter proposal statement..."
-                />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-zinc-900 block">
+                    Proposal Statement (Vorschlag)
+                  </label>
+                  {editFormData.isMultiVersion && (
+                    <span className="text-[11px] text-zinc-500">
+                      Toggle checkboxes to choose which proposals to include in the merge
+                    </span>
+                  )}
+                </div>
+                <div className="p-3 rounded-xl border border-zinc-200 bg-zinc-50/70">
+                  {editFormData.isMultiVersion ? (
+                    <div className="space-y-3">
+                      {editFormData.versions.filter(ver => ver.text && ver.text.trim()).map((ver, idx) => (
+                        <div
+                          key={idx}
+                          className={`space-y-1.5 p-2.5 rounded-lg border transition-all ${
+                            ver.selected
+                              ? 'border-indigo-200 bg-white shadow-2xs'
+                              : 'border-zinc-200 bg-zinc-100/60 opacity-60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <label className="flex items-center gap-2 cursor-pointer text-[11px] font-bold text-indigo-700">
+                              <input
+                                type="checkbox"
+                                checked={ver.selected}
+                                onChange={e => {
+                                  const checked = e.target.checked;
+                                  setEditFormData(prev => ({
+                                    ...prev,
+                                    versions: prev.versions.map((v, i) => i === idx ? { ...v, selected: checked } : v)
+                                  }));
+                                }}
+                                className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5 cursor-pointer"
+                              />
+                              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
+                              <span>Proposal {idx + 1}</span>
+                              {!ver.selected && (
+                                <span className="text-[10px] text-zinc-500 font-normal italic">
+                                  (Unselected — statement omitted from consensus Vorschlag)
+                                </span>
+                              )}
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={isSplittingProposal}
+                                className="h-6 text-[10px] px-2 text-purple-700 bg-white border-purple-200 hover:bg-purple-100 hover:border-purple-300 font-semibold gap-1 rounded shadow-2xs cursor-pointer"
+                                onClick={() => handleSplitVersions([idx])}
+                                title={`Split Proposal ${idx + 1} out into its own standalone table row`}
+                              >
+                                <Split className="w-3 h-3 text-purple-600" />
+                                Split Out
+                              </Button>
+                            </div>
+                          </div>
+                          <Textarea
+                            rows={3}
+                            value={ver.text}
+                            disabled={!ver.selected}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setEditFormData(prev => ({
+                                ...prev,
+                                versions: prev.versions.map((v, i) => i === idx ? { ...v, text: val } : v)
+                              }));
+                            }}
+                            className={`text-xs leading-relaxed bg-white border-zinc-200 ${
+                              !ver.selected ? 'bg-zinc-50 text-zinc-400 line-through' : ''
+                            }`}
+                            placeholder={`Enter proposal statement ${idx + 1}...`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <Textarea
+                      rows={4}
+                      value={editFormData.text}
+                      onChange={e => setEditFormData(prev => ({ ...prev, text: e.target.value }))}
+                      className="text-xs leading-relaxed bg-white border-zinc-200"
+                      placeholder="Enter proposal statement..."
+                    />
+                  )}
+                </div>
               </div>
 
-              {/* Exact Verbatim */}
+              {/* Verbatim */}
               <div>
-                <label className="text-xs font-bold text-zinc-700 block mb-1">
-                  Exact Verbatim Quote (Exaktes Verbatim)
+                <label className="text-xs font-bold text-zinc-900 block mb-1.5">
+                  Verbatim
                 </label>
-                <Textarea
-                  rows={3}
-                  value={editFormData.verbatim}
-                  onChange={e => setEditFormData(prev => ({ ...prev, verbatim: e.target.value }))}
-                  className="text-xs leading-relaxed italic"
-                  placeholder="Enter verbatim quote..."
-                />
+                <div className="p-3 rounded-xl border border-zinc-200 bg-zinc-50/70">
+                  {editFormData.isMultiVersion ? (
+                    <div className="space-y-3">
+                      {editFormData.versions.map((ver, idx) => (
+                        <div
+                          key={idx}
+                          className="space-y-1 p-2.5 rounded-lg border transition-all border-indigo-100 bg-white shadow-2xs"
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-bold text-indigo-700">
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
+                              <span>Proposal {idx + 1} Verbatim</span>
+                            </div>
+                            <span className="text-[10px] font-mono text-zinc-500">
+                              Page {ver.page || 'nicht angegeben'}
+                            </span>
+                          </div>
+                          <Textarea
+                            rows={2}
+                            value={ver.verbatim}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setEditFormData(prev => ({
+                                ...prev,
+                                versions: prev.versions.map((v, i) => i === idx ? { ...v, verbatim: val } : v)
+                              }));
+                            }}
+                            className="text-xs leading-relaxed italic bg-white border-zinc-200"
+                            placeholder={`Enter verbatim quote ${idx + 1}...`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <Textarea
+                      rows={3}
+                      value={editFormData.verbatim}
+                      onChange={e => setEditFormData(prev => ({ ...prev, verbatim: e.target.value }))}
+                      className="text-xs leading-relaxed italic bg-white border-zinc-200"
+                      placeholder="Enter verbatim quote..."
+                    />
+                  )}
+                </div>
               </div>
 
-              {/* Multi-Category Selector */}
+              {/* Multi-Domain Selector */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300">
-                    Categories (Multi-Select Taxonomy)
+                  <label className="text-xs font-bold text-zinc-900">
+                    Domain
                   </label>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-[11px] text-zinc-500 font-medium">
                     Selected: {editFormData.category || "None"}
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50">
-                  {uniqueCategories.map(cat => {
+                <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl border border-zinc-200 bg-zinc-50/70">
+                  {uniqueBereiche.map(cat => {
                     const selectedCats = (editFormData.category || '')
-                      .split(/[,;/]+/)
+                      .split(/[,;]+/)
                       .map(s => s.trim())
                       .filter(Boolean);
                     const isSelected = selectedCats.includes(cat);
-                    const isCustom = !TAXONOMY_CATEGORIES.slice(0, 8).includes(cat) && cat !== "Sonstiges";
+                    const isCustom = !TAXONOMY_BEREICHE.slice(0, 8).includes(cat) && cat !== "Sonstiges";
                     return (
                       <div
                         key={cat}
-                        className={`text-xs px-2.5 py-1 rounded-md border font-medium transition-all flex items-center gap-1.5 ${
+                        className={`inline-flex flex-none w-fit whitespace-nowrap text-xs px-2.5 py-1 rounded-md border font-semibold transition-all items-center gap-1.5 ${
                           isSelected
-                            ? `${getCategoryBadge(cat)} ring-1 ring-offset-1 ring-zinc-400 font-semibold shadow-xs`
-                            : 'bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700 hover:border-zinc-400'
+                            ? `${getBereichBadge(cat)} ring-2 ring-indigo-600 ring-offset-1 shadow-xs`
+                            : `${getBereichBadge(cat)} opacity-60 hover:opacity-100 hover:shadow-2xs`
                         }`}
                       >
                         <button
@@ -2610,15 +3161,15 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                           }}
                           className="flex items-center gap-1 cursor-pointer"
                         >
-                          {isSelected && <Check className="w-3 h-3 inline-block" />}
+                          {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                           {cat}
                         </button>
                         {isCustom && (
                           <button
                             type="button"
                             onClick={(e) => handleInlineDeleteCategory(cat, e)}
-                            className="text-zinc-400 hover:text-rose-600 transition-colors p-0.5 rounded cursor-pointer"
-                            title={`Delete category "${cat}" from taxonomy`}
+                            className="text-zinc-500 hover:text-rose-600 transition-colors p-0.5 rounded cursor-pointer"
+                            title={`Delete Domain "${cat}"`}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -2628,10 +3179,10 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                   })}
 
                   {showInlineAddCategory ? (
-                    <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-zinc-800 rounded-md border border-indigo-200 shadow-2xs">
+                    <div className="flex items-center gap-1.5 p-1 bg-white rounded-md border border-indigo-300 shadow-2xs">
                       <Input
-                        className="h-6 text-xs w-36 px-2 py-0 border-none focus-visible:ring-0"
-                        placeholder="New Category name..."
+                        className="h-6 text-xs font-medium w-40 px-2 py-0 border-none bg-white text-zinc-900 placeholder:text-zinc-400 focus-visible:ring-0"
+                        placeholder="New Domain..."
                         value={inlineNewCategory}
                         onChange={e => setInlineNewCategory(e.target.value)}
                         onKeyDown={e => {
@@ -2665,10 +3216,10 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                     <button
                       type="button"
                       onClick={() => setShowInlineAddCategory(true)}
-                      className="text-xs px-2.5 py-1 rounded-md border border-dashed border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-zinc-400 hover:text-zinc-900 transition-colors flex items-center gap-1 cursor-pointer bg-white dark:bg-zinc-800"
+                      className="text-xs px-2.5 py-1 rounded-md border border-dashed border-zinc-300 text-zinc-600 hover:border-zinc-400 hover:text-zinc-900 transition-colors flex items-center gap-1 cursor-pointer bg-white"
                     >
                       <Plus className="w-3 h-3 text-indigo-500" />
-                      New Category
+                      New Domain
                     </button>
                   )}
                 </div>
@@ -2676,7 +3227,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
 
               {/* Cluster with quick-select chips */}
               <div>
-                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
+                <label className="text-xs font-bold text-zinc-900 block mb-1">
                   Cluster (Sub-Themen / Tags)
                 </label>
                 <Input
@@ -2688,7 +3239,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 <div className="flex flex-wrap gap-1 items-center">
                   {uniqueClusters.map(clusterName => {
                     const selectedClusters = (editFormData.cluster || '')
-                      .split(/[,;/]+/)
+                      .split(/[,;]+/)
                       .map(s => s.trim())
                       .filter(Boolean);
                     const isSelected = selectedClusters.some(c => c.toLowerCase() === clusterName.toLowerCase());
@@ -2696,10 +3247,10 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                     return (
                       <div
                         key={clusterName}
-                        className={`text-[10px] px-2 py-0.5 rounded border transition-colors flex items-center gap-1 ${
+                        className={`inline-flex flex-none w-fit whitespace-nowrap text-[10px] px-2 py-0.5 rounded border transition-colors items-center gap-1 ${
                           isSelected
-                            ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 font-medium'
-                            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-200'
+                            ? 'bg-zinc-900 text-white border-zinc-900 font-medium'
+                            : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:bg-zinc-200'
                         }`}
                       >
                         <button
@@ -2732,9 +3283,9 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                   })}
 
                   {showInlineAddCluster ? (
-                    <div className="flex items-center gap-1 p-0.5 bg-white dark:bg-zinc-800 rounded border border-zinc-300 shadow-2xs">
+                    <div className="flex items-center gap-1.5 p-1 bg-white rounded-md border border-indigo-300 shadow-2xs">
                       <Input
-                        className="h-5 text-[10px] w-28 px-1.5 py-0 border-none focus-visible:ring-0"
+                        className="h-5 text-[10px] font-medium w-28 px-1.5 py-0 border-none bg-white text-zinc-900 placeholder:text-zinc-400 focus-visible:ring-0 focus-visible:outline-none"
                         placeholder="New Cluster..."
                         value={inlineNewCluster}
                         onChange={e => setInlineNewCluster(e.target.value)}
@@ -2749,14 +3300,14 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                       <Button
                         type="button"
                         size="sm"
-                        className="h-5 text-[9px] px-1.5 bg-zinc-900 text-white hover:bg-zinc-800 cursor-pointer"
+                        className="h-5 text-[10px] px-2 bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
                         onClick={handleInlineAddCluster}
                       >
                         Add
                       </Button>
                       <button
                         type="button"
-                        className="p-0.5 text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                        className="p-1 text-zinc-400 hover:text-zinc-600 cursor-pointer"
                         onClick={() => {
                           setShowInlineAddCluster(false);
                           setInlineNewCluster('');
@@ -2769,7 +3320,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                     <button
                       type="button"
                       onClick={() => setShowInlineAddCluster(true)}
-                      className="text-[10px] px-2 py-0.5 rounded border border-dashed border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-zinc-400 hover:text-zinc-900 transition-colors flex items-center gap-1 cursor-pointer bg-white dark:bg-zinc-800"
+                      className="text-[10px] px-2 py-0.5 rounded border border-dashed border-zinc-300 text-zinc-600 hover:border-zinc-400 hover:text-zinc-900 transition-colors flex items-center gap-1 cursor-pointer bg-white"
                     >
                       <Plus className="w-2.5 h-2.5 text-zinc-500" />
                       New Cluster
@@ -2781,27 +3332,69 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
               {/* Source Document & Page in responsive grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-bold text-zinc-900 block mb-1.5">
                     Source Document (Quelldokument)
                   </label>
-                  <Input
-                    className="text-xs h-9"
-                    value={editFormData.source}
-                    onChange={e => setEditFormData(prev => ({ ...prev, source: e.target.value }))}
-                    placeholder="Document name..."
-                  />
+                  <div className="p-3 rounded-xl border border-zinc-200 bg-zinc-50/70">
+                    {editFormData.isMultiVersion ? (
+                      <div className="space-y-2">
+                        {editFormData.versions.map((ver, idx) => (
+                          <div key={idx} className="space-y-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-700">
+                              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
+                              <span>Proposal {idx + 1}</span>
+                            </div>
+                            <div className="text-xs min-h-[36px] px-3 py-2 rounded-lg border border-zinc-200 bg-white font-mono text-zinc-700 break-words select-all leading-relaxed shadow-2xs">
+                              {ver.source || <span className="text-zinc-400 italic">No source document</span>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs min-h-[36px] px-3 py-2 rounded-lg border border-zinc-200 bg-white font-mono text-zinc-700 break-words select-all leading-relaxed shadow-2xs">
+                        {editFormData.source || <span className="text-zinc-400 italic">No source document</span>}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
+                  <label className="text-xs font-bold text-zinc-900 block mb-1.5">
                     Page (Seitennummer)
                   </label>
-                  <Input
-                    className="text-xs h-9 font-mono"
-                    value={editFormData.page}
-                    onChange={e => setEditFormData(prev => ({ ...prev, page: e.target.value }))}
-                    placeholder="e.g. 4 or 1) 4 2) 7"
-                  />
+                  <div className="p-3 rounded-xl border border-zinc-200 bg-zinc-50/70">
+                    {editFormData.isMultiVersion ? (
+                      <div className="space-y-2">
+                        {editFormData.versions.map((ver, idx) => (
+                          <div key={idx} className="space-y-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-700">
+                              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
+                              <span>Proposal {idx + 1}</span>
+                            </div>
+                            <Input
+                              className="text-xs h-9 font-mono bg-white text-zinc-900 border-zinc-200 shadow-2xs"
+                              value={ver.page}
+                              onChange={e => {
+                                const val = e.target.value;
+                                setEditFormData(prev => ({
+                                  ...prev,
+                                  versions: prev.versions.map((v, i) => i === idx ? { ...v, page: val } : v)
+                                }));
+                              }}
+                              placeholder="e.g. 5"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <Input
+                        className="text-xs h-9 font-mono bg-white text-zinc-900 border-zinc-200 shadow-2xs"
+                        value={editFormData.page}
+                        onChange={e => setEditFormData(prev => ({ ...prev, page: e.target.value }))}
+                        placeholder="e.g. 4 or 1) 4 2) 7"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2875,67 +3468,40 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                   Select which proposal version you wish to remove from this row, or delete the entire row from the database:
                 </p>
 
-                {/* Proposal Version 1 */}
-                <div className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/60 hover:border-zinc-300 transition-all space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-                      <span className="w-5 h-5 rounded-full bg-zinc-200 text-zinc-800 text-[11px] font-bold flex items-center justify-center font-mono">1</span>
-                      Proposal 1
-                    </span>
-                    <span className="text-[11px] font-mono text-zinc-500 bg-white px-2 py-0.5 rounded border border-zinc-200">
-                      Page {merged.version1.page}
-                    </span>
+                {/* Dynamic Proposal Version Cards */}
+                {merged.versions.map((ver, idx) => (
+                  <div key={idx} className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/60 hover:border-zinc-300 transition-all space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
+                        <span className="w-5 h-5 rounded-full bg-zinc-200 text-zinc-800 text-[11px] font-bold flex items-center justify-center font-mono">
+                          {idx + 1}
+                        </span>
+                        Proposal {idx + 1}
+                      </span>
+                      <span className="text-[11px] font-mono text-zinc-500 bg-white px-2 py-0.5 rounded border border-zinc-200">
+                        Page {ver.page || 'nicht angegeben'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-800 leading-relaxed font-medium">
+                      {ver.text}
+                    </p>
+                    <div className="text-[10px] text-zinc-500 truncate" title={ver.source}>
+                      <span className="font-semibold text-zinc-700">Source:</span> {ver.source || 'No source'}
+                    </div>
+                    <div className="pt-2 flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs font-semibold text-rose-700 border-rose-200 hover:bg-rose-50 hover:text-rose-800 hover:border-rose-300"
+                        onClick={() => handleDeleteSpecificVersion(idx + 1)}
+                        disabled={isDeletingVersion}
+                      >
+                        <Trash2 className="w-3.5 h-3.5 mr-1 text-rose-600" />
+                        Delete Proposal {idx + 1} {merged.versions.length > 2 ? `(Keep other ${merged.versions.length - 1})` : `(Keep Proposal ${idx === 0 ? 2 : 1})`}
+                      </Button>
+                    </div>
                   </div>
-                  <p className="text-xs text-zinc-800 leading-relaxed font-medium">
-                    {merged.version1.text}
-                  </p>
-                  <div className="text-[10px] text-zinc-500 truncate" title={merged.version1.source}>
-                    <span className="font-semibold text-zinc-700">Source:</span> {merged.version1.source}
-                  </div>
-                  <div className="pt-2 flex justify-end">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 text-xs font-semibold text-rose-700 border-rose-200 hover:bg-rose-50 hover:text-rose-800 hover:border-rose-300"
-                      onClick={() => handleDeleteSpecificVersion(1)}
-                      disabled={isDeletingVersion}
-                    >
-                      <Trash2 className="w-3.5 h-3.5 mr-1 text-rose-600" />
-                      Delete Proposal 1 (Keep Proposal 2)
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Proposal Version 2 */}
-                <div className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/60 hover:border-zinc-300 transition-all space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-                      <span className="w-5 h-5 rounded-full bg-zinc-200 text-zinc-800 text-[11px] font-bold flex items-center justify-center font-mono">2</span>
-                      Proposal 2
-                    </span>
-                    <span className="text-[11px] font-mono text-zinc-500 bg-white px-2 py-0.5 rounded border border-zinc-200">
-                      Page {merged.version2.page}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-800 leading-relaxed font-medium">
-                    {merged.version2.text}
-                  </p>
-                  <div className="text-[10px] text-zinc-500 truncate" title={merged.version2.source}>
-                    <span className="font-semibold text-zinc-700">Source:</span> {merged.version2.source}
-                  </div>
-                  <div className="pt-2 flex justify-end">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 text-xs font-semibold text-rose-700 border-rose-200 hover:bg-rose-50 hover:text-rose-800 hover:border-rose-300"
-                      onClick={() => handleDeleteSpecificVersion(2)}
-                      disabled={isDeletingVersion}
-                    >
-                      <Trash2 className="w-3.5 h-3.5 mr-1 text-rose-600" />
-                      Delete Proposal 2 (Keep Proposal 1)
-                    </Button>
-                  </div>
-                </div>
+                ))}
               </div>
 
               {/* Modal Footer */}
@@ -2983,7 +3549,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                   <h3 className="text-base font-bold text-zinc-900 flex items-center gap-2">
                     Taxonomy Governance Manager
                     <span className="text-xs font-mono font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
-                      {Object.keys(taxonomy).length} Bereiche / {Object.values(taxonomy).reduce((acc, arr) => acc + (arr?.length || 0), 0)} Clusters
+                      {Object.keys(taxonomy).length} Categories (Bereiche) / {Object.values(taxonomy).reduce((acc, arr) => acc + (arr?.length || 0), 0)} Clusters
                     </span>
                   </h3>
                   <p className="text-xs text-zinc-500 mt-0.5">
@@ -3007,7 +3573,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
                 <Input
                   type="text"
-                  placeholder="Filter categories or clusters..."
+                  placeholder="Filter categories (Bereiche) or clusters..."
                   value={taxonomySearchTerm}
                   onChange={(e) => setTaxonomySearchTerm(e.target.value)}
                   className="pl-8 h-8 text-xs bg-zinc-50/60 border-zinc-200 rounded-lg focus:bg-white"
@@ -3022,13 +3588,13 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 )}
               </div>
 
-              {/* Add New Bereich Trigger */}
+              {/* Add New Domain Trigger */}
               <div className="flex items-center gap-2">
                 {isAddingCategory ? (
                   <div className="flex items-center gap-1.5 animate-in fade-in duration-150">
                     <Input
                       type="text"
-                      placeholder="New Bereich name..."
+                      placeholder="New Domain..."
                       value={newCategoryName}
                       onChange={(e) => setNewCategoryName(e.target.value)}
                       onKeyDown={(e) => {
@@ -3068,7 +3634,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                     onClick={() => setIsAddingCategory(true)}
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    New Bereich
+                    New Domain
                   </Button>
                 )}
               </div>
@@ -3141,7 +3707,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                               </div>
                             ) : (
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className={`text-xs font-bold px-2 py-0.5 rounded border ${getCategoryBadge(cat)}`}>
+                                <span className={`text-xs font-bold px-2 py-0.5 rounded border ${getBereichBadge(cat)}`}>
                                   {cat}
                                 </span>
                                 <span className="text-[11px] font-mono text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded">
@@ -3151,18 +3717,18 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                             )}
                           </div>
 
-                          {/* Category Actions */}
+                          {/* Domain Actions */}
                           {!isEditingThisCat && (
                             <div className="flex items-center gap-1 shrink-0">
                               <Button
                                 size="sm"
                                 variant="outline"
                                 className="h-7 text-[11px] px-2 text-zinc-600 hover:text-zinc-900 border-zinc-200"
-                                title="Filter explorer by this category"
+                                title="Filter explorer by this Domain"
                                 onClick={() => {
-                                  setSelectedCategoryFilter(cat);
+                                  setSelectedBereichFilter(cat);
                                   setIsTaxonomyManagerOpen(false);
-                                  toast.info(`Filtering proposals by category: "${cat}"`);
+                                  toast.info(`Filtering proposals by Domain: "${cat}"`);
                                 }}
                               >
                                 <Filter className="w-3 h-3 mr-1" />
@@ -3172,7 +3738,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                                 size="sm"
                                 variant="outline"
                                 className="h-7 text-[11px] px-2 text-zinc-600 hover:text-zinc-900 border-zinc-200"
-                                title="Rename Bereich"
+                                title="Rename Domain"
                                 onClick={() => {
                                   setEditingCategoryKey(cat);
                                   setEditCategoryName(cat);
@@ -3185,7 +3751,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                                 size="sm"
                                 variant="outline"
                                 className="h-7 text-[11px] px-2 text-rose-600 hover:text-rose-800 border-rose-200 hover:bg-rose-50"
-                                title="Delete Bereich from taxonomy"
+                                title="Delete Domain from taxonomy"
                                 onClick={() => handleDeleteCategory(cat)}
                               >
                                 <Trash2 className="w-3 h-3 mr-1" />
@@ -3214,7 +3780,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
 
                           {/* Add Cluster Inline Field */}
                           {addingClusterForCat === cat && (
-                            <div className="flex items-center gap-1.5 p-2 rounded-lg bg-indigo-50/50 border border-indigo-200">
+                            <div className="flex items-center gap-1.5 p-1 rounded-md bg-white border border-indigo-300 shadow-2xs">
                               <Input
                                 type="text"
                                 placeholder={`New cluster under ${cat}...`}
@@ -3224,12 +3790,12 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                                   if (e.key === 'Enter') handleAddCluster(cat, newClusterInputs[cat] || '');
                                   if (e.key === 'Escape') setAddingClusterForCat(null);
                                 }}
-                                className="h-7 text-xs bg-white"
+                                className="h-5 text-[10px] font-medium bg-white"
                                 autoFocus
                               />
                               <Button
                                 size="sm"
-                                className="h-7 px-2.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
+                                className="h-5 px-2 text-[10px] bg-indigo-600 hover:bg-indigo-700 text-white"
                                 onClick={() => handleAddCluster(cat, newClusterInputs[cat] || '')}
                                 disabled={!(newClusterInputs[cat] || '').trim()}
                               >
@@ -3238,7 +3804,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                               <Button
                                 size="sm"
                                 variant="outline"
-                                className="h-7 px-2 text-xs"
+                                className="h-5 px-2 text-[10px]"
                                 onClick={() => setAddingClusterForCat(null)}
                               >
                                 Cancel
@@ -3254,7 +3820,7 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
 
                               if (isEditingThisClu) {
                                 return (
-                                  <div key={clu} className="flex items-center gap-1 bg-indigo-50 border border-indigo-300 rounded-full px-2 py-0.5">
+                                  <div key={clu} className="flex items-center gap-1 bg-indigo-50 border border-indigo-300 rounded-md px-2 py-0.5 w-fit">
                                     <Input
                                       type="text"
                                       value={editClusterName}
@@ -3263,20 +3829,20 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                                         if (e.key === 'Enter') handleRenameCluster(cat, clu, editClusterName);
                                         if (e.key === 'Escape') setEditingClusterItem(null);
                                       }}
-                                      className="h-5 text-[11px] w-28 px-1 py-0 bg-white"
+                                      className="h-5 text-[10px] w-28 px-1 py-0 bg-white"
                                       autoFocus
                                     />
                                     <button
                                       type="button"
                                       onClick={() => handleRenameCluster(cat, clu, editClusterName)}
-                                      className="text-indigo-600 hover:text-indigo-800"
+                                      className="text-indigo-600 hover:text-indigo-800 cursor-pointer"
                                     >
                                       <Check className="w-3 h-3" />
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setEditingClusterItem(null)}
-                                      className="text-zinc-400 hover:text-zinc-600"
+                                      className="text-zinc-400 hover:text-zinc-600 cursor-pointer"
                                     >
                                       <X className="w-3 h-3" />
                                     </button>
@@ -3287,15 +3853,15 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                               return (
                                 <div
                                   key={clu}
-                                  className="group inline-flex items-center gap-1.5 bg-zinc-100 hover:bg-zinc-200/80 border border-zinc-200/80 text-zinc-800 text-[11px] font-medium px-2.5 py-0.5 rounded-full transition-all"
+                                  className="group inline-flex items-center gap-1.5 bg-zinc-100 hover:bg-zinc-200/80 border border-zinc-200 text-zinc-800 text-[10px] font-medium px-2 py-0.5 rounded-md shadow-2xs transition-all w-fit shrink-0"
                                 >
                                   <span>{clu}</span>
                                   {cluCount > 0 && (
-                                    <span className="text-[9px] font-mono font-bold text-zinc-500 bg-white px-1 rounded">
+                                    <span className="text-[9px] font-mono font-bold text-zinc-600 bg-white px-1 rounded border border-zinc-200/60">
                                       {cluCount}
                                     </span>
                                   )}
-                                  <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-0.5 transition-opacity">
+                                  <div className="hidden group-hover:inline-flex items-center gap-0.5 ml-0.5">
                                     <button
                                       type="button"
                                       title={`Filter by cluster "${clu}"`}
@@ -3350,6 +3916,144 @@ export default function ReformExplorer({ documents, onAddProposal, onStartLocalE
                 onClick={() => setIsTaxonomyManagerOpen(false)}
               >
                 Done
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Merge Proposals Confirmation Modal */}
+      {isManualMergeModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl shadow-2xl border border-zinc-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+                  <GitMerge className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-zinc-900">Merge Selected Reform Proposals</h3>
+                  <p className="text-xs text-zinc-500">
+                    Fuse {selectedProposalIds.length} proposals into a single multi-evidence consensus record.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsManualMergeModalOpen(false)}
+                className="w-7 h-7 rounded-lg hover:bg-zinc-200/60 flex items-center justify-center text-zinc-400 hover:text-zinc-700 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto space-y-5 custom-scrollbar">
+              {/* Selected Candidates Stack */}
+              <div>
+                <h4 className="text-xs font-bold text-zinc-700 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                  <span>Proposals to be Merged ({selectedProposalIds.length})</span>
+                </h4>
+                <div className="space-y-3">
+                  {proposals
+                    .filter(p => selectedProposalIds.includes(p.id))
+                    .map((prop, idx) => (
+                      <div key={prop.id} className="p-3.5 rounded-xl border border-zinc-200 bg-zinc-50/50 hover:bg-zinc-50 transition-colors">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-200">
+                            Proposal {idx + 1} (Row #{prop.id})
+                          </span>
+                          <div className="flex items-center gap-2 text-xs text-zinc-500">
+                            <span className="font-semibold text-zinc-700">{prop.source}</span>
+                            <span>•</span>
+                            <span>Page {prop.page}</span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-zinc-900 font-medium leading-relaxed mb-1.5">
+                          {prop.text}
+                        </p>
+                        <p className="text-xs text-zinc-500 italic leading-relaxed mb-2.5">
+                          "{prop.verbatim}"
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(prop.bereich || prop.category || 'Sonstiges').split(/[,;]+/).map((cat: string) => cat.trim()).filter(Boolean).map((cat: string, cIdx: number) => (
+                            <span key={cIdx} className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getBereichBadge(cat)}`}>
+                              {cat}
+                            </span>
+                          ))}
+                          {(prop.cluster || 'Allgemein').split(/[,;]+/).map((clu: string) => clu.trim()).filter(Boolean).map((clu: string, cIdx: number) => (
+                            <span key={cIdx} className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getClusterBadge(clu)}`}>
+                              {clu}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+
+              {/* Preview of Combined Consensus Row */}
+              <div className="p-4 rounded-xl border-2 border-purple-200 bg-purple-50/40">
+                <h4 className="text-xs font-bold text-purple-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-purple-700" />
+                  <span>Consensus Row Preview (Post-Merge)</span>
+                </h4>
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <span className="font-semibold text-purple-950">Combined Domains: </span>
+                    <span className="text-purple-900 font-mono">
+                      {Array.from(new Set(
+                        proposals
+                          .filter(p => selectedProposalIds.includes(p.id))
+                          .flatMap(p => (p.bereich || p.category || 'Sonstiges').split(/[,;]+/).map((c: string) => c.trim()).filter(Boolean))
+                      )).join(', ') || 'Sonstiges'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-purple-950">Combined Clusters: </span>
+                    <span className="text-purple-900 font-mono">
+                      {Array.from(new Set(
+                        proposals
+                          .filter(p => selectedProposalIds.includes(p.id))
+                          .flatMap(p => (p.cluster || 'Allgemein').split(/[,;]+/).map((c: string) => c.trim()).filter(Boolean))
+                      )).join(', ') || 'Allgemein'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-purple-700 italic pt-1">
+                    All statements, physical verbatims, source documents, and page citations will be synthesized into the canonical numbered format (1) ... 2) ...), preserving zero data loss.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3.5 border-t border-zinc-100 flex items-center justify-between bg-zinc-50/70 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsManualMergeModalOpen(false)}
+                className="h-8 text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                className="h-8 text-xs font-semibold px-4 gap-1.5 bg-purple-700 hover:bg-purple-800 text-white shadow-2xs cursor-pointer"
+                onClick={handleConfirmManualMerge}
+                disabled={isMergingProposals}
+              >
+                {isMergingProposals ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Merging...
+                  </>
+                ) : (
+                  <>
+                    <GitMerge className="w-3.5 h-3.5" />
+                    Confirm & Merge ({selectedProposalIds.length} Proposals)
+                  </>
+                )}
               </Button>
             </div>
           </div>

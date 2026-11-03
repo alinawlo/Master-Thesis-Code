@@ -15,9 +15,14 @@ services:
       - N8N_CORS_ALLOWED_HEADERS=*
       - WEBHOOK_URL=https://curvy-apes-switch.loca.lt
       - CREDENTIALS_OVERWRITE_DATA={"googlePalmApi":{"apiKey":"${GEMINI_API_KEY}"}}
+      - EXECUTIONS_DATA_PRUNE=false
+      - EXECUTIONS_DATA_SAVE_ON_SUCCESS=all
+      - EXECUTIONS_DATA_SAVE_ON_ERROR=all
+      - EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=true
     volumes:
       - n8n_data:/home/node/.n8n
       - "${FILES_PATH:-./documents}:/data"
+      - ./taxonomy_clusters.json:/data/taxonomy_clusters.json
 
 volumes:
   n8n_data:

@@ -1,5 +1,104 @@
 [
   {
+    "executionId": "err_1793031135712",
+    "fileName": "100-Vorschlaege-fuer-den-Neustaat_Ralph-Brinkhaus-MdB.pdf",
+    "status": "error",
+    "startedAt": "2026-10-26T16:07:14.329Z",
+    "stoppedAt": "2026-10-26T16:12:15.712Z",
+    "durationMs": 301383,
+    "proposalsCount": 0,
+    "error": "Could not connect to n8n: fetch failed",
+    "timestamp": "26.10.2026, 17:12:15"
+  },
+  {
+    "executionId": "1793030875237",
+    "fileName": "100-Vorschlaege-fuer-den-Neustaat_Ralph-Brinkhaus-MdB.pdf",
+    "status": "success",
+    "startedAt": "2026-10-26T16:07:55.237Z",
+    "stoppedAt": "2026-10-26T16:07:55.241Z",
+    "durationMs": 4,
+    "proposalsCount": 189,
+    "error": null,
+    "timestamp": "26.10.2026, 17:07:55"
+  },
+  {
+    "executionId": "1793029018949",
+    "fileName": "100-Vorschlaege-fuer-den-Neustaat_Ralph-Brinkhaus-MdB.pdf",
+    "status": "success",
+    "startedAt": "2026-10-26T15:33:37.336Z",
+    "stoppedAt": "2026-10-26T15:36:58.962Z",
+    "durationMs": 201626,
+    "proposalsCount": 189,
+    "error": null,
+    "timestamp": "26.10.2026, 16:36:58"
+  },
+  {
+    "executionId": "err_1793027892810",
+    "fileName": "100-Vorschlaege-fuer-den-Neustaat_Ralph-Brinkhaus-MdB.pdf",
+    "status": "error",
+    "startedAt": "2026-10-26T15:18:12.807Z",
+    "stoppedAt": "2026-10-26T15:18:12.810Z",
+    "durationMs": 3,
+    "proposalsCount": 0,
+    "error": "Could not connect to n8n: fetch failed",
+    "timestamp": "26.10.2026, 16:18:12"
+  },
+  {
+    "executionId": "err_1793027882543",
+    "fileName": "100-Vorschlaege-fuer-den-Neustaat_Ralph-Brinkhaus-MdB.pdf",
+    "status": "error",
+    "startedAt": "2026-10-26T15:18:02.539Z",
+    "stoppedAt": "2026-10-26T15:18:02.543Z",
+    "durationMs": 4,
+    "proposalsCount": 0,
+    "error": "Could not connect to n8n: fetch failed",
+    "timestamp": "26.10.2026, 16:18:02"
+  },
+  {
+    "executionId": "err_1793027869719",
+    "fileName": "100-Vorschlaege-fuer-den-Neustaat_Ralph-Brinkhaus-MdB.pdf",
+    "status": "error",
+    "startedAt": "2026-10-26T15:17:49.691Z",
+    "stoppedAt": "2026-10-26T15:17:49.719Z",
+    "durationMs": 28,
+    "proposalsCount": 0,
+    "error": "Could not connect to n8n: fetch failed",
+    "timestamp": "26.10.2026, 16:17:49"
+  },
+  {
+    "executionId": "1792946314051",
+    "fileName": "241219_Policy Paper_F5_Digitalministerium.pdf",
+    "status": "success",
+    "startedAt": "2026-10-25T16:36:18.541Z",
+    "stoppedAt": "2026-10-25T16:38:34.060Z",
+    "durationMs": 135519,
+    "proposalsCount": 64,
+    "error": null,
+    "timestamp": "25.10.2026, 17:38:34"
+  },
+  {
+    "executionId": "1792933157143",
+    "fileName": "2021-09-deutschland-ist-zu-kompliziert.pdf",
+    "status": "success",
+    "startedAt": "2026-10-25T12:58:27.631Z",
+    "stoppedAt": "2026-10-25T12:59:17.153Z",
+    "durationMs": 49522,
+    "proposalsCount": 62,
+    "error": null,
+    "timestamp": "25.10.2026, 13:59:17"
+  },
+  {
+    "executionId": "1792928242129",
+    "fileName": "2024-10-20-GIFGVI-20-Thesen-zur-Digitalen-Zeitenwende-Text.pdf",
+    "status": "success",
+    "startedAt": "2026-10-25T11:36:54.764Z",
+    "stoppedAt": "2026-10-25T11:37:22.133Z",
+    "durationMs": 27369,
+    "proposalsCount": 32,
+    "error": null,
+    "timestamp": "25.10.2026, 12:37:22"
+  },
+  {
     "executionId": "1790930461138",
     "fileName": "dihk_positionspapier_digitale_souveraenitaet.pdf",
     "status": "success",
