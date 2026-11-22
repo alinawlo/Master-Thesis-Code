@@ -99,7 +99,9 @@
       {
         "parameters": {
           "modelName": "models/gemini-3.8-flash",
-          "options": {}
+          "options": {
+            "temperature": 0
+          }
         },
         "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
         "typeVersion": 1,

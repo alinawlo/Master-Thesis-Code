@@ -13,7 +13,7 @@ services:
       - NODE_FUNCTION_ALLOW_BUILTIN=fs,path
       - N8N_CORS_ALLOWED_ORIGINS=*
       - N8N_CORS_ALLOWED_HEADERS=*
-      - WEBHOOK_URL=https://curvy-apes-switch.loca.lt
+      - WEBHOOK_URL=${N8N_BASE_URL:-http://localhost:5678/}
       - CREDENTIALS_OVERWRITE_DATA={"googlePalmApi":{"apiKey":"${GEMINI_API_KEY}"}}
       - EXECUTIONS_DATA_PRUNE=false
       - EXECUTIONS_DATA_SAVE_ON_SUCCESS=all

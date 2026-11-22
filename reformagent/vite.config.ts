@@ -43,6 +43,7 @@ const FILES_DIR = DOCUMENTS_DIR;
 const PROCESSED_DIR = path.join(FILES_DIR, 'processed documents');
 const MASTER_EXPORT_FILE = path.join(FILES_DIR, 'extracted_reforms_database.csv');
 const TAXONOMY_FILE = path.resolve(__dirname, './taxonomy_clusters.json');
+const N8N_BASE_URL = process.env.N8N_BASE_URL || 'http://localhost:5678';
 
 export default defineConfig({
   plugins: [
@@ -1179,7 +1180,7 @@ export default defineConfig({
 
                     let n8nRes: Response;
                     try {
-                      n8nRes = await fetch(`http://localhost:5678/webhook/extract-reforms?fileName=${encodeURIComponent(fileName)}`, {
+                      n8nRes = await fetch(`${N8N_BASE_URL}/webhook/extract-reforms?fileName=${encodeURIComponent(fileName)}`, {
                         method: 'POST',
                         body: formData
                       });
@@ -1583,7 +1584,7 @@ export default defineConfig({
               const category = new URL(req.url, 'http://localhost').searchParams.get('category') || 'Random';
               const known = getAllKnownTitlesAndUrls(CSVS_DIR);
 
-              const n8nRes = await fetch(`http://localhost:5678/webhook/discover-reforms?category=${encodeURIComponent(category)}`, {
+              const n8nRes = await fetch(`${N8N_BASE_URL}/webhook/discover-reforms?category=${encodeURIComponent(category)}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ 
@@ -2044,7 +2045,7 @@ export default defineConfig({
     },
     proxy: {
       '/webhook': {
-        target: 'http://localhost:5678',
+        target: N8N_BASE_URL,
         changeOrigin: true,
         secure: false,
       }
